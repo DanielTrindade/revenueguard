@@ -1,17 +1,15 @@
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+import { connection } from 'next/server';
+import { ExceptionQueue } from '@/components/exception-queue';
+import { PanelShell } from '@/components/panel-shell';
+import { loadCases } from '@/lib/cases';
 
-export default function Home() {
+export default async function Home() {
+  // Renderiza a cada requisição: o build não congela os dados nem depende da API.
+  await connection();
+  const result = await loadCases(`http://127.0.0.1:${process.env.API_PORT || 4000}`);
   return (
-    <main className="mx-auto flex min-h-dvh max-w-5xl flex-col gap-8 p-6">
-      <h1 className="font-semibold text-2xl tracking-tight">Exceções</h1>
-      <Empty className="border">
-        <EmptyHeader>
-          <EmptyTitle>Nenhuma fonte conectada</EmptyTitle>
-          <EmptyDescription>
-            As divergências entre pedidos, pagamentos e anúncios aparecerão aqui.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    </main>
+    <PanelShell>
+      <ExceptionQueue result={result} now={new Date()} />
+    </PanelShell>
   );
 }
