@@ -1,0 +1,20 @@
+{
+  "name": "@revenueguard/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "migrate": "node --env-file-if-exists=../../.env src/migrate.ts",
+    "worker": "node --env-file-if-exists=../../.env src/worker.ts",
+    "api": "node --env-file-if-exists=../../.env src/api.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@revenueguard/simulator": "workspace:*",
+    "@types/pg": "^8.23.1"
+  }
+}

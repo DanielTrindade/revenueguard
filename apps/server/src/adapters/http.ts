@@ -1,0 +1,38 @@
+const ATTEMPTS = 4;
+
+/** GET com timeout e nova tentativa só para falhas temporárias (rede, 429 e 5xx). */
+export async function getJson(
+  url: URL,
+  authorization: string,
+  { baseDelayMs = 500 }: { baseDelayMs?: number } = {},
+): Promise<unknown> {
+  // A query pode ser registrada; credenciais vão só no cabeçalho.
+  const label = `${url.origin}${url.pathname}`;
+  for (let attempt = 1; ; attempt++) {
+    let failure: string;
+    let retryAfterMs = 0;
+    try {
+      const response = await fetch(url, {
+        headers: { authorization, accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) return await response.json();
+      await response.body?.cancel();
+      failure = `HTTP ${response.status}`;
+      if (response.status !== 429 && response.status < 500) {
+        throw new PermanentHttpError(`${label}: ${failure}`);
+      }
+      retryAfterMs = Number(response.headers.get('retry-after') ?? 0) * 1000 || 0;
+    } catch (error) {
+      if (error instanceof PermanentHttpError) throw error;
+      failure = error instanceof Error ? error.message : String(error);
+    }
+    if (attempt === ATTEMPTS) throw new Error(`${label}: ${failure} após ${ATTEMPTS} tentativas`);
+    const backoff = baseDelayMs * 2 ** (attempt - 1);
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(Math.max(backoff, retryAfterMs), 30_000)),
+    );
+  }
+}
+
+export class PermanentHttpError extends Error {}

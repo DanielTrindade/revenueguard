@@ -6,7 +6,9 @@ Brief completo: `docs/revenueguard.md`. Consulte a seção pertinente antes de m
 
 ## Stack e comandos
 
-Existe a fundação e o app `apps/web`, ainda sem código de produto.
+- `apps/simulator`: imita WooCommerce e Mercado Pago com dados fictícios e gabarito.
+- `apps/server`: coleta, ledger, regras, worker e API. As regras em `src/domain` são funções puras, sem banco nem rede.
+- `apps/web`: painel, ainda sem ligação com a API.
 
 Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js com shadcn/ui, PostgreSQL (também como fila no MVP, sem RabbitMQ), Vitest, Biome, pnpm, Node 24.
 
@@ -14,6 +16,8 @@ Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js com shadcn
 - `pnpm build`: build de produção.
 - `pnpm check`: lint, typecheck e testes. Rode antes de concluir qualquer mudança.
 - `pnpm test <arquivo>`: um único arquivo de teste.
+- `pnpm test:integration`: ciclo completo contra o PostgreSQL, em um banco descartável. Rode ao mexer em `apps/server`.
+- `pnpm db:migrate`, `pnpm simulator`, `pnpm worker --once`, `pnpm api`: rodam o fluxo local.
 - `pnpm lint:fix`: formata e corrige.
 - `pnpm db:up` / `pnpm db:down`: PostgreSQL local.
 
@@ -30,6 +34,9 @@ Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js com shadcn
 - Dinheiro: inteiro em centavos + moeda. Nunca float; nunca somar moedas diferentes.
 - Datas: armazenar em UTC; o timezone da loja define o dia do relatório.
 - Eventos externos são append-only e deduplicados por fonte + ID externo. Assuma entrega duplicada e fora de ordem.
+- Colete pagamentos antes dos pedidos e não concilie se uma das fontes falhar; senão surgem divergências falsas.
+- Sem evidência suficiente, a regra devolve `inconclusive` com o motivo, em vez de abrir um caso.
+- Migração já aplicada não se edita; crie outra em `apps/server/src/db/migrations`.
 - Toda exceção referencia a regra e as evidências (IDs externos) que a geraram.
 - A mesma cobrança em vários casos conta uma só vez no valor sob investigação.
 - "Valor sob investigação", "valor reconciliado" e "receita recuperada" são coisas distintas. Não apresente as duas primeiras como a terceira.
