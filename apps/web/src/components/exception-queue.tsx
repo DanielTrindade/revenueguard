@@ -1,11 +1,12 @@
 import { CaseCard } from '@/components/case-card';
 import { LastRun } from '@/components/last-run';
 import { PanelMessage } from '@/components/panel-message';
+import { StaleRunWarning } from '@/components/stale-run-warning';
 import { UnderInvestigation } from '@/components/under-investigation';
-import { type CasesResult, panelState } from '@/lib/cases';
+import { type CasesResult, isRunStale, panelState, staleEvidenceReason } from '@/lib/cases';
 
 export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date }) {
-  const state = panelState(result);
+  const state = panelState(result, now);
   if (!result.ok) {
     return (
       <PanelMessage role="alert" title="Não foi possível consultar as exceções">
@@ -18,6 +19,9 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
   const { cases, underInvestigation, lastRun } = result.data;
   return (
     <>
+      {lastRun && isRunStale(lastRun.finishedAt, now) && (
+        <StaleRunWarning finishedAt={lastRun.finishedAt} now={now} />
+      )}
       <UnderInvestigation amounts={underInvestigation} />
       {state === 'never_checked' && (
         <PanelMessage title="Nenhuma verificação feita">
@@ -30,6 +34,12 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
           A última verificação não deixou casos abertos.
         </PanelMessage>
       )}
+      {state === 'no_cases_stale' && (
+        <PanelMessage title="Situação atual desconhecida">
+          A última verificação não deixou casos abertos, mas está atrasada: pode haver pedidos pagos
+          sem baixa que ainda não foram vistos.
+        </PanelMessage>
+      )}
       {state === 'cases' && (
         <section className="flex flex-col gap-3">
           <h2 className="font-medium text-lg">Casos abertos ({cases.length})</h2>
@@ -39,7 +49,12 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
           <ol className="flex flex-col gap-3">
             {cases.map((item, index) => (
               <li key={item.id}>
-                <CaseCard item={item} position={index + 1} now={now} />
+                <CaseCard
+                  item={item}
+                  position={index + 1}
+                  now={now}
+                  staleReason={staleEvidenceReason(item, lastRun)}
+                />
               </li>
             ))}
           </ol>

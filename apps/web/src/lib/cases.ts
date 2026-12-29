@@ -30,12 +30,32 @@ export type CasesResponse = {
 
 export type CasesResult = { ok: true; data: CasesResponse } | { ok: false; error: string };
 
-export type PanelState = 'unavailable' | 'never_checked' | 'no_cases' | 'cases';
+export type PanelState = 'unavailable' | 'never_checked' | 'no_cases' | 'no_cases_stale' | 'cases';
 
-export function panelState(result: CasesResult): PanelState {
+/** O ciclo padrão do worker é de 3 minutos; passou disto, a fila pode estar desatualizada. */
+export const STALE_RUN_MS = 15 * 60_000;
+
+export function isRunStale(finishedAt: string, now: Date): boolean {
+  return now.getTime() - Date.parse(finishedAt) > STALE_RUN_MS;
+}
+
+/**
+ * Motivo por que a última verificação não reavaliou o caso. O servidor o mantém aberto com os
+ * dados antigos, então a evidência exibida pode não valer mais.
+ */
+export function staleEvidenceReason(
+  item: ExceptionCase,
+  lastRun: CasesResponse['lastRun'],
+): string | undefined {
+  return lastRun?.inconclusive.find(({ paymentId }) => paymentId === item.paymentId)?.reason;
+}
+
+export function panelState(result: CasesResult, now: Date): PanelState {
   if (!result.ok) return 'unavailable';
   if (result.data.cases.length > 0) return 'cases';
-  return result.data.lastRun ? 'no_cases' : 'never_checked';
+  const { lastRun } = result.data;
+  if (!lastRun) return 'never_checked';
+  return isRunStale(lastRun.finishedAt, now) ? 'no_cases_stale' : 'no_cases';
 }
 
 /** Nunca lança: qualquer falha vira um resultado de erro, que não se confunde com fila vazia. */

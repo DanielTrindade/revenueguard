@@ -1,11 +1,20 @@
 import { describe, expect, test } from 'vitest';
-import { loadCases, panelState } from '../src/lib/cases';
+import {
+  isRunStale,
+  loadCases,
+  panelState,
+  STALE_RUN_MS,
+  staleEvidenceReason,
+} from '../src/lib/cases';
 import { exceptionCase, response } from './fixtures';
 
 const answering = (body: unknown, status = 200) =>
   loadCases('http://api', async () => new Response(JSON.stringify(body), { status }));
 
-const stateOf = async (body: unknown, status?: number) => panelState(await answering(body, status));
+// Um minuto depois da verificação das fixtures.
+const now = new Date('2026-12-29T12:01:00.000Z');
+const stateOf = async (body: unknown, status?: number) =>
+  panelState(await answering(body, status), now);
 
 test('consulta /cases sem cache e preserva a ordem da API', async () => {
   const cases = [{ ...exceptionCase(), id: 2, priority: 'critical' as const }, exceptionCase()];
@@ -40,12 +49,12 @@ describe('escolha do estado', () => {
     const result = await loadCases('http://api', async () => {
       throw new TypeError('fetch failed');
     });
-    expect(panelState(result)).toBe('unavailable');
+    expect(panelState(result, now)).toBe('unavailable');
   });
 
   test('corpo que não é JSON', async () => {
     const result = await loadCases('http://api', async () => new Response('<html>'));
-    expect(panelState(result)).toBe('unavailable');
+    expect(panelState(result, now)).toBe('unavailable');
   });
 
   test.each([
@@ -57,5 +66,40 @@ describe('escolha do estado', () => {
     ['data inválida', response({ cases: [{ ...exceptionCase(), occurredAt: 'ontem' }] })],
   ])('formato inesperado (%s)', async (_, body) => {
     expect(await stateOf(body)).toBe('unavailable');
+  });
+});
+
+describe('verificação atrasada', () => {
+  const finishedAt = '2026-12-29T12:00:00.000Z';
+  const after = (ms: number) => new Date(Date.parse(finishedAt) + ms);
+
+  test('só passa a ser atrasada depois de 15 minutos', () => {
+    expect(STALE_RUN_MS).toBe(15 * 60_000);
+    expect(isRunStale(finishedAt, after(STALE_RUN_MS - 1))).toBe(false);
+    expect(isRunStale(finishedAt, after(STALE_RUN_MS))).toBe(false);
+    expect(isRunStale(finishedAt, after(STALE_RUN_MS + 1))).toBe(true);
+  });
+
+  test('fila vazia atrasada não se apresenta como em dia; com casos, eles continuam', async () => {
+    const late = after(STALE_RUN_MS + 1);
+    expect(panelState(await answering(response({ cases: [] })), late)).toBe('no_cases_stale');
+    expect(panelState(await answering(response()), late)).toBe('cases');
+  });
+});
+
+describe('evidência desatualizada', () => {
+  const run = (paymentId: string) => ({
+    finishedAt: '2026-12-29T12:00:00.000Z',
+    inconclusive: [{ paymentId, reason: 'order_status_unknown' }],
+  });
+
+  test('marca o caso cujo pagamento ficou inconclusivo', () => {
+    const item = exceptionCase();
+    expect(staleEvidenceReason(item, run(item.paymentId))).toBe('order_status_unknown');
+  });
+
+  test('não marca os demais casos', () => {
+    expect(staleEvidenceReason(exceptionCase(), run('900500'))).toBeUndefined();
+    expect(staleEvidenceReason(exceptionCase(), null)).toBeUndefined();
   });
 });

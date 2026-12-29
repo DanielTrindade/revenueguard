@@ -19,6 +19,7 @@ import type { ExceptionCase } from '@/lib/cases';
 import { formatDateTime, formatElapsed, formatMoney } from '@/lib/format';
 import {
   caseReason,
+  inconclusiveLabel,
   methodLabel,
   orderStatusLabel,
   PRIORITY_LABEL,
@@ -29,10 +30,13 @@ export function CaseCard({
   item,
   position,
   now,
+  staleReason,
 }: {
   item: ExceptionCase;
   position: number;
   now: Date;
+  /** Preenchido quando a última verificação não conseguiu reavaliar o caso. */
+  staleReason: string | undefined;
 }) {
   const { payment, order } = item.evidence;
   return (
@@ -54,7 +58,20 @@ export function CaseCard({
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <p>{caseReason(item)}</p>
+        {staleReason && (
+          <div className="flex flex-col items-start gap-1 rounded-lg border border-destructive p-3">
+            <Badge variant="destructive">Evidência desatualizada</Badge>
+            <p>
+              A última verificação não conseguiu reavaliar este caso:{' '}
+              {inconclusiveLabel(staleReason)}
+            </p>
+            <p>O motivo e os status abaixo são anteriores a ela e podem não valer mais.</p>
+          </div>
+        )}
+        <p>
+          {staleReason && 'Na avaliação anterior: '}
+          {caseReason(item)}
+        </p>
         <p className="text-muted-foreground">
           Aprovação ou última atualização do pagamento {formatElapsed(item.occurredAt, now)}.
         </p>
