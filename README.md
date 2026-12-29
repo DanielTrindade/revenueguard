@@ -27,7 +27,6 @@ pnpm install
 cp .env.example .env
 pnpm db:up
 pnpm check
-pnpm dev
 ```
 
 ### Ver a primeira regra no painel
@@ -37,7 +36,7 @@ pnpm db:migrate
 pnpm simulator       # em outro terminal
 pnpm worker --once   # coleta e concilia uma vez
 pnpm api             # em outro terminal
-pnpm dev             # em outro terminal; abra http://localhost:3000
+pnpm dev             # em outro terminal; abra http://127.0.0.1:3000
 ```
 
 O painel mostra o valor sob investigação, os casos na ordem em que devem ser tratados, as evidências de cada um e a última verificação, com os pagamentos inconclusivos. Ele lê `GET /cases` a cada acesso, na porta `API_PORT` (4000), e não se atualiza sozinho: recarregue a página. As datas aparecem no fuso `America/Sao_Paulo`. A resposta bruta está em `curl http://127.0.0.1:4000/cases`.
@@ -46,7 +45,7 @@ O simulador cria 100 pedidos fictícios, com 3 pagos sem baixa que somam R$ 1.20
 
 | Comando                       | O que faz                            |
 | ----------------------------- | ------------------------------------ |
-| `pnpm dev`                    | App web em `http://localhost:3000`   |
+| `pnpm dev`                    | App web em `http://127.0.0.1:3000`   |
 | `pnpm build`                  | Build de produção                    |
 | `pnpm check`                  | Lint, typecheck e testes, como no CI |
 | `pnpm lint:fix`               | Corrige formatação e lint            |

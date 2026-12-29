@@ -56,7 +56,7 @@ export function CaseCard({
       <CardContent className="flex flex-col gap-3">
         <p>{caseReason(item)}</p>
         <p className="text-muted-foreground">
-          Pagamento aprovado {formatElapsed(item.occurredAt, now)}.
+          Aprovação ou última atualização do pagamento {formatElapsed(item.occurredAt, now)}.
         </p>
         <Table aria-label={`Evidências do pedido ${item.orderId}`}>
           <TableHeader>
@@ -74,7 +74,7 @@ export function CaseCard({
               <TableCell className="tabular-nums">{payment.id}</TableCell>
               <TableCell>{paymentStatusLabel(payment.status)}</TableCell>
               <TableCell>{methodLabel(payment.method)}</TableCell>
-              <TableCell>Aprovado em {formatDateTime(item.occurredAt)}</TableCell>
+              <TableCell>Aprovação ou atualização em {formatDateTime(item.occurredAt)}</TableCell>
             </TableRow>
             <TableRow>
               <TableCell>Pedido (WooCommerce)</TableCell>

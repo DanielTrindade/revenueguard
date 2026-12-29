@@ -14,7 +14,7 @@ export type ExceptionCase = {
   exposedCents: number;
   currency: string;
   evidence: CaseEvidence;
-  /** Aprovação do pagamento no PSP, em UTC. */
+  /** Aprovação do pagamento no PSP ou, sem essa data, sua última atualização. Em UTC. */
   occurredAt: string;
 };
 
