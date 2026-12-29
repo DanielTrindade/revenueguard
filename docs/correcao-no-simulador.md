@@ -17,7 +17,8 @@ O nome é gravado como declarado; não há login.
 | `failed`          | Fonte indisponível, ou releitura sem a baixa     | sim   |
 
 Uma chave faz **no máximo uma escrita**. Repetir a chave devolve o registro; se ele não for final,
-apenas relê o pedido e o conclui como `applied` ou `failed`. Nova escrita exige chave nova.
+apenas relê o pedido: conclui como `applied` se houver baixa, ou como `failed` se não houver e o
+prazo do envio tiver passado. Nova escrita exige chave nova.
 
 ## Garantias no banco
 
@@ -25,7 +26,9 @@ apenas relê o pedido e o conclui como `applied` ou `failed`. Nova escrita exige
   pedido ocupado (repetir a mesma chave depois obtém o resultado).
 - No máximo uma tentativa `pending`, `uncertain` ou `applied` por caso.
 - Trava consultiva de sessão por pedido durante a tentativa. Se o processo cair, a conexão fecha e a
-  trava é liberada; um `pending` encontrado com a trava em mãos está órfão. Não há prazo de validade.
+  trava é liberada; um `pending` encontrado com a trava em mãos está órfão. A trava não expira.
+- Junto com o envio, grava-se `settle_after`: timeout de escrita (10 s) mais margem (60 s). Antes
+  disso, a tentativa sem baixa fica em aberto e o caso não aceita outra escrita.
 
 ## Passos
 
@@ -38,7 +41,7 @@ durante chamadas HTTP.
 4. Conclui tentativas órfãs ou incertas do pedido, só por leitura. Sem `before`, nada foi escrito.
 5. Reserva a chave (`pending`).
 6. Exige caso aberto ou em investigação; lê pagamento e pedido atuais; aplica a regra pura.
-7. Grava `before` (antes de escrever).
+7. Grava `before` e `settle_after` (antes de escrever).
 8. Uma única escrita, sem nova tentativa e sem seguir redirecionamento.
 9. Sucesso: `applied` com `after`. Qualquer outra resposta: `uncertain`, relê o pedido e, se houver
    baixa, `applied`; se a loja rejeitou (4xx) e não há baixa, `failed`; senão continua `uncertain`.
@@ -61,10 +64,13 @@ Todas precisam passar; o padrão é recusar.
 | Timeout ou resposta perdida           | `uncertain`; releitura antes de qualquer nova escrita |
 | Queda antes de `before`               | `pending` órfão, concluído como `failed`              |
 | Queda depois da escrita               | `pending` órfão, concluído pela releitura             |
-| Escrita que chega depois da releitura | A operação `set_paid` não age em pedido já baixado    |
+| Escrita que chega depois da releitura | Em aberto até `settle_after`; depois vira `applied`   |
 
 ## Limites conhecidos
 
+- Uma escrita que chegue depois de `settle_after`, já dada como `not_applied`, não é registrada. Uma
+  nova escrita não repete o efeito, porque `set_paid` não age em pedido já baixado.
+- Caso com reembolso parcial não pode ser corrigido (`payment_refunded`).
 - Uma tentativa `uncertain` só é concluída quando alguém repete a solicitação; o worker não a revisa.
 - O simulador guarda os pedidos em memória. Se for reiniciado depois de uma correção e antes da
   coleta, o caso segue aberto e uma nova correção é recusada como `already_corrected`.

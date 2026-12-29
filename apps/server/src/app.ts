@@ -50,7 +50,10 @@ export function buildApi(
         body: {
           type: 'object',
           required: ['approvedBy'],
-          properties: { approvedBy: { type: 'string', maxLength: 100, pattern: '\\S' } },
+          // Pelo menos um caractere visível e nenhum de controle (o NUL nem cabe no PostgreSQL).
+          properties: {
+            approvedBy: { type: 'string', maxLength: 100, pattern: '^(?=.*\\S)\\P{Cc}*$' },
+          },
         },
       },
     },

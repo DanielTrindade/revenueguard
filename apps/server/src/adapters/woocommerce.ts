@@ -14,7 +14,7 @@ type RawOrder = {
 
 const PER_PAGE = 100;
 
-const WRITE_TIMEOUT_MS = 10_000;
+export const WRITE_TIMEOUT_MS = 10_000;
 
 /** A loja respondeu e rejeitou a escrita (4xx). */
 export class WriteRejectedError extends Error {}

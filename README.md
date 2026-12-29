@@ -15,7 +15,7 @@ TypeScript, Next.js com shadcn/ui, Fastify e PostgreSQL, em um monólito modular
 | `apps/server`    | Coleta, regras, worker e API         |
 | `apps/simulator` | WooCommerce e Mercado Pago fictícios |
 | `apps/web`       | Painel em Next.js e design system    |
-| `docs`           | Brief do projeto                     |
+| `docs`           | Brief e desenho da correção          |
 
 ## Desenvolvimento
 
@@ -55,9 +55,14 @@ curl -X POST http://127.0.0.1:4000/cases/1/corrections \
 pnpm worker --once   # só a nova coleta resolve o caso
 ```
 
-O nome é gravado como declarado, sem verificação. Repetir a chave devolve o resultado registrado, sem nova escrita. Se o resultado for `uncertain` ou `pending`, repita a mesma chave para o servidor reler o pedido; para tentar escrever de novo depois de `failed` ou `refused`, use outra chave. Cada solicitação bem formada com chave nova fica em `resolution_audit`, inclusive recusas e falhas; as malformadas são rejeitadas antes, sem registro.
+O nome é gravado como declarado, sem verificação. Repetir a chave devolve o resultado registrado, sem nova escrita. Se o resultado for `uncertain` ou `pending`, repita a mesma chave para o servidor reler o pedido. Sem baixa, a tentativa continua em aberto por 70 segundos desde o envio (timeout de escrita mais margem), porque a escrita ainda pode chegar; só depois vira `failed`, e antes disso o caso não aceita outra escrita. Para tentar escrever de novo depois de `failed` ou `refused`, use outra chave. Cada solicitação bem formada com chave nova fica em `resolution_audit`, inclusive recusas e falhas; as malformadas são rejeitadas antes, sem registro.
 
 A correção só roda com `CORRECTIONS_TARGET=simulator` no `.env` (já presente no `.env.example`), com `WOOCOMMERCE_URL` na própria máquina e com a loja se identificando como simulador. O desenho está em [`docs/correcao-no-simulador.md`](docs/correcao-no-simulador.md).
+
+Dois limites:
+
+- Caso com reembolso parcial não pode ser corrigido: a solicitação é recusada como `payment_refunded`.
+- O simulador guarda os pedidos em memória. Se os dados forem recriados (ao reiniciá-lo) depois de uma correção e antes da coleta, o caso fica aberto e bloqueado como `already_corrected`.
 
 | Comando                       | O que faz                            |
 | ----------------------------- | ------------------------------------ |

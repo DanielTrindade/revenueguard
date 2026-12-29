@@ -5,6 +5,7 @@ import {
   isSimulator,
   markOrderPaid,
   type WooCommerceConfig,
+  WRITE_TIMEOUT_MS,
   WriteRejectedError,
 } from './adapters/woocommerce.ts';
 import { checkCorrection } from './domain/correction.ts';
@@ -17,7 +18,11 @@ export type CorrectionConfig = {
   woocommerce: WooCommerceConfig;
   mercadoPago: MercadoPagoConfig;
   writeTimeoutMs?: number;
+  /** Folga além do timeout antes de concluir que uma escrita sem resposta não teve efeito. */
+  settleMarginMs?: number;
 };
+
+const SETTLE_MARGIN_MS = 60_000;
 
 export type CorrectionRequest = { caseId: number; idempotencyKey: string; approvedBy: string };
 
@@ -160,8 +165,10 @@ async function attempt(
     });
   }
 
-  // `before` gravado antes de escrever: sem ele, é certo que nada saiu.
-  await save(client, id, 'pending', null, { before });
+  // `before` e o prazo gravados antes de escrever: sem eles, é certo que nada saiu.
+  const writeTimeoutMs = config.writeTimeoutMs ?? WRITE_TIMEOUT_MS;
+  const settleInMs = writeTimeoutMs + (config.settleMarginMs ?? SETTLE_MARGIN_MS);
+  await save(client, id, 'pending', null, { before, settleInMs });
 
   let rejected = false;
   try {
@@ -169,7 +176,7 @@ async function attempt(
       config.woocommerce,
       item.orderId,
       item.paymentId,
-      config.writeTimeoutMs,
+      writeTimeoutMs,
     );
     if (SETTLED.has(order.status)) {
       return await save(client, id, 'applied', null, { after: { order } });
@@ -191,12 +198,15 @@ async function attempt(
 }
 
 /**
- * Só chame com a trava do pedido: assim, um `pending` é de um processo que parou no meio. Se a
- * leitura falhar, a linha continua em aberto e o índice impede nova escrita no caso.
+ * Só chame com a trava do pedido: assim, um `pending` é de um processo que parou no meio. A linha
+ * continua em aberto, e o índice impede nova escrita no caso, se a leitura falhar ou se ainda não
+ * houver baixa dentro do prazo em que a escrita enviada pode chegar.
  */
 async function settleUnfinished(client: PoolClient, config: CorrectionConfig, orderId: string) {
-  const { rows } = await client.query<CorrectionRecord>(
-    `SELECT ${COLUMNS} FROM resolution_audit
+  // O prazo é avaliado antes da releitura, para ela nunca ser mais velha que a conclusão.
+  const { rows } = await client.query<CorrectionRecord & { expired: boolean }>(
+    `SELECT ${COLUMNS}, coalesce(settle_after <= clock_timestamp(), true) AS expired
+     FROM resolution_audit
      WHERE order_external_id = $1 AND status IN ('pending', 'uncertain') ORDER BY id`,
     [orderId],
   );
@@ -209,7 +219,7 @@ async function settleUnfinished(client: PoolClient, config: CorrectionConfig, or
     if (!order) continue;
     if (SETTLED.has(order.status)) {
       await save(client, row.id, 'applied', 'confirmed_by_read', { after: { order } });
-    } else {
+    } else if (row.expired) {
       await save(client, row.id, 'failed', 'not_applied', { after: { order } });
     }
   }
@@ -279,11 +289,17 @@ async function save(
   {
     before,
     after,
-  }: { before?: CorrectionRecord['before']; after?: CorrectionRecord['after'] } = {},
+    settleInMs,
+  }: {
+    before?: CorrectionRecord['before'];
+    after?: CorrectionRecord['after'];
+    settleInMs?: number;
+  } = {},
 ): Promise<CorrectionRecord> {
   const { rows } = await client.query<CorrectionRecord>(
     `UPDATE resolution_audit SET status = $2, reason = $3,
        before = coalesce($4, before), after = coalesce($5, after),
+       settle_after = coalesce(clock_timestamp() + $6 * interval '1 millisecond', settle_after),
        finished_at = CASE WHEN $2 IN ('pending', 'uncertain') THEN NULL ELSE now() END
      WHERE id = $1 AND status IN ('pending', 'uncertain') RETURNING ${COLUMNS}`,
     [
@@ -292,6 +308,7 @@ async function save(
       reason,
       before ? JSON.stringify(before) : null,
       after ? JSON.stringify(after) : null,
+      settleInMs ?? null,
     ],
   );
   if (!rows[0]) throw new Error(`Auditoria: tentativa ${id} já estava concluída`);

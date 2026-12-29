@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { buildSimulator, createDataset, type Dataset } from '@revenueguard/simulator';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { buildApi } from '../src/app.ts';
 import type { CorrectionConfig } from '../src/corrections.ts';
 import { type CycleConfig, runCycle } from '../src/cycle.ts';
@@ -25,7 +25,9 @@ let config: CycleConfig;
 let corrections: CorrectionConfig;
 
 /** Falhas na próxima escrita. `lost_*` derruba a conexão antes ou depois do efeito. */
-let fault: 'lost_before' | 'lost_after' | 'slow' | 'rejected' | undefined;
+let fault: 'lost_before' | 'lost_after' | 'slow' | 'late' | 'rejected' | 'redirect' | undefined;
+let requests: number;
+let redirectTo: string;
 let writes: number;
 let readsDown: boolean;
 
@@ -50,6 +52,7 @@ beforeEach(async () => {
   );
   fault = undefined;
   writes = 0;
+  requests = 0;
   readsDown = false;
   dataset = createDataset(now);
   simulator = buildSimulator({
@@ -58,6 +61,9 @@ beforeEach(async () => {
     consumerSecret: 'cs',
     accessToken: 'token',
   });
+  simulator.addHook('onRequest', async () => {
+    requests++;
+  });
   simulator.addHook('preHandler', async (request, reply) => {
     if (request.method === 'GET' && readsDown && request.url.startsWith('/wp-json/')) {
       return reply.code(401).send({});
@@ -65,6 +71,9 @@ beforeEach(async () => {
     if (request.method !== 'PUT') return;
     writes++;
     if (fault === 'rejected') return reply.code(400).send({});
+    if (fault === 'redirect') return reply.redirect(redirectTo, 307);
+    // O efeito acontece depois de o servidor já ter desistido de esperar.
+    if (fault === 'late') await sleep(500);
     if (fault === 'lost_before') {
       reply.hijack();
       request.raw.socket.destroy();
@@ -115,6 +124,12 @@ async function correct(caseId: number, key: string, approvedBy = 'Ana', target =
   });
   return { code: response.statusCode, ...response.json().correction };
 }
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Faz vencer o prazo em que uma escrita enviada ainda poderia chegar. */
+const expireSettleWindow = () =>
+  pool.query('UPDATE resolution_audit SET settle_after = clock_timestamp()');
 
 const order = (id: number) => {
   const found = dataset.orders.find((candidate) => candidate.id === id);
@@ -310,21 +325,49 @@ test.each(['lost_after', 'slow'] as const)(
   },
 );
 
-test('resposta perdida sem efeito: fica incerto e relê antes de qualquer nova escrita', async () => {
+test('resposta perdida sem efeito: só conclui depois do prazo, sem nova escrita antes', async () => {
   const id = await caseOf(1018);
   fault = 'lost_before';
   expect(await correct(id, 'chave-0001')).toMatchObject({ code: 202, status: 'uncertain' });
   expect(writes).toBe(1);
 
   fault = undefined;
+  expect(await correct(id, 'chave-0001')).toMatchObject({ code: 202, status: 'uncertain' });
+  expect(await correct(id, 'chave-0002')).toMatchObject({ reason: 'previous_outcome_unknown' });
+  expect(writes).toBe(1);
+
+  await expireSettleWindow();
   // A mesma chave só relê; nunca escreve de novo.
   expect(await correct(id, 'chave-0001')).toMatchObject({
     status: 'failed',
     reason: 'not_applied',
   });
   expect(writes).toBe(1);
-  expect(await correct(id, 'chave-0002')).toMatchObject({ status: 'applied' });
+  expect(await correct(id, 'chave-0003')).toMatchObject({ status: 'applied' });
   expect(writes).toBe(2);
+});
+
+test('efeito que chega depois do timeout é registrado como aplicado', async () => {
+  const id = await caseOf(1018);
+  fault = 'late';
+  const target = buildApi(pool, { corrections: { ...corrections, writeTimeoutMs: 100 } });
+  expect(await correct(id, 'chave-0001', 'Ana', target)).toMatchObject({ status: 'uncertain' });
+  expect(await correct(id, 'chave-0001', 'Ana', target)).toMatchObject({ status: 'uncertain' });
+  expect(order(1018).status).toBe('pending');
+  // O prazo conta o timeout e a margem padrão.
+  const { rows } = await pool.query(
+    'SELECT extract(epoch FROM settle_after - requested_at) AS seconds FROM resolution_audit',
+  );
+  expect(Number(rows[0].seconds)).toBeGreaterThanOrEqual(60.1);
+
+  await vi.waitFor(() => expect(order(1018).status).toBe('processing'), { timeout: 3000 });
+  fault = undefined;
+  expect(await correct(id, 'chave-0001', 'Ana', target)).toMatchObject({
+    status: 'applied',
+    reason: 'confirmed_by_read',
+  });
+  expect(writes).toBe(1);
+  await target.close();
 });
 
 test('incerto aplicado depois é reconhecido sem nova escrita', async () => {
@@ -343,6 +386,7 @@ test('incerto com a loja ilegível continua incerto e bloqueia nova escrita', as
   fault = 'lost_before';
   await correct(id, 'chave-0001');
   fault = undefined;
+  await expireSettleWindow();
   readsDown = true;
   expect(await correct(id, 'chave-0002')).toMatchObject({ reason: 'previous_outcome_unknown' });
   expect(await correct(id, 'chave-0001')).toMatchObject({ status: 'uncertain' });
@@ -378,6 +422,18 @@ test('queda antes da escrita não deixa o caso travado', async () => {
     { status: 'failed', reason: 'interrupted_before_write' },
     { status: 'applied' },
   ]);
+});
+
+test('queda durante a escrita: o pendente espera o prazo para ser dado como não aplicado', async () => {
+  const id = await caseOf(1018);
+  await orphan(id, {});
+  await pool.query("UPDATE resolution_audit SET settle_after = now() + interval '1 minute'");
+  expect(await correct(id, 'chave-orfa')).toMatchObject({ code: 202, status: 'pending' });
+  expect(await correct(id, 'chave-0002')).toMatchObject({ reason: 'previous_outcome_unknown' });
+  expect(writes).toBe(0);
+  await expireSettleWindow();
+  expect(await correct(id, 'chave-orfa')).toMatchObject({ reason: 'not_applied' });
+  expect(await correct(id, 'chave-0003')).toMatchObject({ status: 'applied' });
 });
 
 test('queda depois da escrita é concluída por leitura, sem escrever de novo', async () => {
@@ -434,6 +490,77 @@ test('endereço fora da máquina é recusado sem nenhuma chamada', async () => {
   expect(writes).toBe(0);
   await target.close();
 });
+
+test('endereço fora da lista é recusado mesmo que ali responda o simulador', async () => {
+  // 0.0.0.0 chega ao mesmo simulador, mas não está entre os endereços locais aceitos.
+  const url = config.woocommerce.url.replace('127.0.0.1', '0.0.0.0');
+  const target = buildApi(pool, {
+    corrections: { ...corrections, woocommerce: { ...config.woocommerce, url } },
+  });
+  const id = await caseOf(1018);
+  requests = 0;
+  expect(await correct(id, 'chave-0001', 'Ana', target)).toMatchObject({
+    reason: 'target_not_simulator',
+  });
+  expect(requests).toBe(0);
+  await target.close();
+});
+
+/** Outro servidor, que registra tudo o que recebe. */
+function recordingStore() {
+  const received: string[] = [];
+  const store = Fastify();
+  store.addHook('onRequest', async (request) => {
+    received.push(`${request.method} ${request.url}`);
+  });
+  return { store, received };
+}
+
+test('a escrita não segue redirecionamento', async () => {
+  const elsewhere = recordingStore();
+  redirectTo = `${await listen(elsewhere.store)}/wp-json/wc/v3/orders/1018`;
+  fault = 'redirect';
+  expect(await correct(await caseOf(1018), 'chave-0001')).toMatchObject({ status: 'uncertain' });
+  expect(elsewhere.received).toEqual([]);
+  await elsewhere.store.close();
+});
+
+test('a identificação do simulador não segue redirecionamento', async () => {
+  const front = recordingStore();
+  front.store.get('/__simulator', async (_request, reply) =>
+    reply.redirect(`${config.woocommerce.url}/__simulator`, 307),
+  );
+  const url = await listen(front.store);
+  const target = buildApi(pool, {
+    corrections: { ...corrections, woocommerce: { ...config.woocommerce, url } },
+  });
+  expect(await correct(await caseOf(1018), 'chave-0001', 'Ana', target)).toMatchObject({
+    reason: 'target_not_simulator',
+  });
+  expect(front.received).toEqual(['GET /__simulator']);
+  await target.close();
+  await front.store.close();
+});
+
+test.each(['/cases', '/health'])('GET %s recusa Host que não é local', async (url) => {
+  const response = await api.inject({ url, headers: { host: 'site.example:4000' } });
+  expect(response.statusCode).toBe(403);
+  expect(response.json()).toEqual({ error: 'host_not_allowed' });
+});
+
+test.each(['Ana\u0000', 'Ana\nBia', 'Ana\u0085'])(
+  'nome com caractere de controle (%j) é recusado',
+  async (approvedBy) => {
+    const response = await api.inject({
+      method: 'POST',
+      url: `/cases/${await caseOf(1018)}/corrections`,
+      headers: { 'idempotency-key': 'chave-0001' },
+      payload: { approvedBy },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(writes).toBe(0);
+  },
+);
 
 test.each([
   ['sem nome', { headers: { 'idempotency-key': 'chave-0001' }, payload: {} }, 400],
