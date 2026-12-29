@@ -32,9 +32,9 @@ Separadamente, a Meta e o Google podem atribuir a mesma compra segundo regras di
 
 Meta Insights + Google Ads/Sheets + simulador de checkout/PSP → adaptadores tipados → ingestão de eventos e snapshots → PostgreSQL → motor de conciliação → fila de exceções → painel operacional + relatório Google Sheets.
 
-Stack: Node.js/TypeScript (NestJS ou Fastify), PostgreSQL, React/Next.js, Docker Compose, testes Vitest/Jest e, quando necessário, RabbitMQ. Começar com um monólito modular e um worker; não criar microsserviços sem necessidade.
+Stack: Node.js/TypeScript com Fastify, PostgreSQL (também como fila no MVP), React/Next.js, Docker Compose e testes com Vitest. Começar com um monólito modular e um worker; não criar microsserviços sem necessidade.
 
-O n8n dispara a coleta diária, chama serviços HTTP do backend, gera relatório no Sheets e alerta sobre novas exceções. Regras críticas ficam no código porque precisam de transações, idempotência, testes e auditoria. Se fizer sentido, comparar o fluxo simples n8n com um cron/worker TypeScript sob as mesmas condições. Não é necessário manter dois produtos.
+O worker agenda a coleta diária, executa a conciliação, gera o relatório no Sheets e alerta sobre novas exceções. Tudo fica no código, sem ferramenta externa de automação, porque precisa de transações, idempotência, testes e auditoria.
 
 ## Modelo de dados mínimo
 
@@ -68,7 +68,7 @@ O n8n dispara a coleta diária, chama serviços HTTP do backend, gera relatório
 
 - [ ] Configurar Google Ads API no projeto e conta de teste, consultar campanhas com GAQL. Contas de teste não geram métricas reais de anúncios, então usar fixtures para testes de desempenho. Não comprar mídia nem usar conta de anunciante sem autorização.
 
-- [ ] Montar workflow n8n mínimo: agenda → coleta HTTP → conciliação → relatório/alerta. Exportar o JSON sem segredos e documentar como reconstruir.
+- [ ] Implementar o job diário no worker: agenda → coleta → conciliação → relatório/alerta. Uma nova execução do mesmo dia não pode duplicar efeitos.
 
 ## 3. Motor de receita e produto (5–8 horas)
 
@@ -110,10 +110,6 @@ Meta inicial de laboratório: zero efeitos duplicados nos testes, detectar todos
 
 Credenciais em secrets, escopos mínimos, webhook autenticado, logs sem PII, dados fictícios e ambientes isolados. Integrações externas inicialmente de leitura, com autorização e contas de teste. Não enviar eventos de conversão, alterar orçamento de campanhas, executar reembolso, criar cobrança ou corrigir sistemas reais no MVP. Uma etapa futura poderá integrar APIs de conversão ou executar mudanças reais somente com cliente autorizado, consentimento adequado, controle de acesso e verificação de efeitos. Verificar eventuais custos antes de habilitar serviços pagos.
 
-# Por que isso combina com o teu perfil
-
-Aproveita teu conhecimento de pagamentos, PSPs, webhooks, RabbitMQ, retries e idempotência para levar a automação a um resultado empresarial. Acrescenta experiência verificável com Meta, Google, n8n e IA aplicada, sem depender da criação de mais um chatbot ou de um dashboard decorativo. O produto vale pela integração, precisão dos dados e resolução auditável de problemas; a IA é uma camada auxiliar.
-
 # Documentação oficial
 
 - [Meta Marketing API — Ad Account Insights](https://developers.facebook.com/docs/graph-api/reference/adaccount/insights/)
@@ -127,5 +123,3 @@ Aproveita teu conhecimento de pagamentos, PSPs, webhooks, RabbitMQ, retries e id
 - [Google Sheets API — Node.js quickstart](https://developers.google.com/workspace/sheets/api/quickstart/nodejs)
 
 - [Google Sheets — leitura e escrita de valores](https://developers.google.com/workspace/sheets/api/guides/values)
-
-- [n8n — Docker Compose](https://docs.n8n.io/deploy/host-n8n/install-options/install-using-docker-compose.md)
