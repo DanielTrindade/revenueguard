@@ -2,7 +2,21 @@
 
 # RevenueGuard — integridade de receita para e-commerce
 
-**Cliente-alvo:** pequenos e-commerces que anunciam na Meta e no Google e usam um checkout ou PSP externo. O responsável financeiro e o gestor de tráfego precisam conciliar informações que vivem em sistemas diferentes.
+**Promessa:** descobrir em minutos o pedido que foi pago e a loja não viu, antes que ele seja cancelado, e mostrar se os anúncios estão contando vendas que não foram pagas.
+
+**Primeiro cliente (hipótese a validar):** loja WooCommerce que recebe por Mercado Pago, vende por Pix e boleto e anuncia na Meta e no Google. O responsável financeiro e o gestor de tráfego conciliam informações que vivem em sistemas diferentes.
+
+## Evidências e riscos da hipótese
+
+Pesquisa pública de dezembro de 2026. Os relatos mostram que a dor existe, não a sua frequência.
+
+- A [Nuvemshop](https://atendimento.nuvemshop.com.br/pt_BR/status-dos-pedidos/o-status-da-minha-venda-nao-mudou-por-que) mantém o pedido pendente até receber o aviso do intermediador, e um [plugin de WooCommerce](https://ajuda.fernandoacosta.net/1270-solucao-de-problemas-mercado-pago) lista webhook ausente ou mal configurado entre as causas de pedido pago que segue aguardando.
+- O WooCommerce pode [cancelar pedidos pendentes](https://tuwebmaster.com.ar/en/mercado-pago-aprobado-pedido-pendiente-cancelado-woocommerce/) quando vence a reserva de estoque, mesmo que o pagamento tenha sido aprovado.
+- Há relato em [fórum da Shopify](https://community.shopify.com/t/problemas-com-pixel-de-compra-do-facebook-checkout/26371) (2020–2021) de boleto não pago contado como compra pelo pixel.
+- Conciliação de taxas e repasses já tem [oferta de baixo custo](https://www.conciliadora.com.br/planos). Fica fora do MVP.
+- A [automação do Olist ERP](https://ajuda.olist.com/automacoes-com-ia/conciliacao-mercado-pago) baixa os recebimentos do Mercado Pago, mas deixa divergências para tratamento manual. Essa fila é o foco do produto.
+
+**Principal risco:** o lojista pode resolver o problema ajustando o webhook uma única vez. Validar em comunidades de lojistas como descobriram o último caso, quanto custou e se voltou a acontecer.
 
 O problema não é falta de um chatbot. São pedidos pagos que continuam pendentes por falha de webhook, reembolsos que não aparecem no relatório, cobranças duplicadas, conversões registradas antes da confirmação do pagamento e receita atribuída a campanhas sem evidência suficiente.
 
@@ -34,7 +48,22 @@ Meta Insights + Google Ads/Sheets + simulador de checkout/PSP → adaptadores ti
 
 Stack: Node.js/TypeScript com Fastify, PostgreSQL (também como fila no MVP), React/Next.js, Docker Compose e testes com Vitest. Começar com um monólito modular e um worker; não criar microsserviços sem necessidade.
 
-O worker agenda a coleta diária, executa a conciliação, gera o relatório no Sheets e alerta sobre novas exceções. Tudo fica no código, sem ferramenta externa de automação, porque precisa de transações, idempotência, testes e auditoria.
+O worker trabalha em duas frequências:
+
+- **Pedidos e pagamentos:** a cada poucos minutos, com intervalo configurável, para alertar antes do cancelamento automático do pedido.
+- **Meta Insights, Google Ads e relatório no Sheets:** uma vez por dia, com nova coleta dos dias recentes, porque as plataformas podem revisar os números.
+
+O agendamento fica no código, sem ferramenta externa de automação, porque precisa de transações, idempotência, testes e auditoria.
+
+O painel usa shadcn/ui como design system, em `apps/web`.
+
+## Papel das APIs de anúncios
+
+Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da receita atribuída tem pagamento confirmado e quais campanhas recebem crédito por pedidos não pagos, cancelados ou reembolsados.
+
+- **Meta Marketing API (Insights):** gasto, conversões e valor por campanha. Requer `ads_read`; para a própria conta de anúncios, o acesso padrão é suficiente. Contas de terceiros exigem acesso avançado.
+- **Google Ads API (GAQL):** gasto, conversões e valor por campanha. O developer token foi [descontinuado em setembro de 2026](https://developers.google.com/google-ads/api/docs/api-policy/developer-token); o acesso agora pertence ao projeto do Google Cloud. Habilitar a API dá acesso a contas de teste, e o nível Explorer permite contas de produção.
+- **Vínculo com o pedido:** só por identificador confiável, como click ID ou UTM gravados no pedido. As APIs entregam totais por campanha, não a lista de pedidos, então a comparação sem vínculo é agregada e identificada como tal.
 
 ## Modelo de dados mínimo
 
@@ -52,7 +81,7 @@ O worker agenda a coleta diária, executa a conciliação, gera o relatório no 
 
 ## 1. Descoberta e base (4–6 horas)
 
-- [ ] Definir um cliente fictício, seus três problemas prioritários e um processo manual de conciliação de referência.
+- [ ] Definir um cliente fictício no perfil WooCommerce + Mercado Pago, seus três problemas prioritários e um processo manual de conciliação de referência.
 
 - [ ] Criar repositório `revenueguard`, Docker Compose, banco, dados sintéticos e simulador HTTP de checkout/PSP, com pelo menos 100 pedidos e falhas conhecidas.
 
@@ -66,13 +95,15 @@ O worker agenda a coleta diária, executa a conciliação, gera o relatório no 
 
 - [ ] Habilitar Google Sheets API em um projeto de desenvolvimento, fazer OAuth, atualizar relatório de exceções em planilha privada de teste de forma idempotente.
 
-- [ ] Configurar Google Ads API no projeto e conta de teste, consultar campanhas com GAQL. Contas de teste não geram métricas reais de anúncios, então usar fixtures para testes de desempenho. Não comprar mídia nem usar conta de anunciante sem autorização.
+- [ ] Habilitar a Google Ads API no projeto do Google Cloud, consultar campanhas com GAQL em conta de teste e pedir o nível Explorer quando houver conta de produção autorizada. Contas de teste não geram métricas reais de anúncios, então usar fixtures para testes de desempenho. Não comprar mídia nem usar conta de anunciante sem autorização.
 
-- [ ] Implementar o job diário no worker: agenda → coleta → conciliação → relatório/alerta. Uma nova execução do mesmo dia não pode duplicar efeitos.
+- [ ] Implementar os jobs no worker: pedidos e pagamentos a cada poucos minutos; anúncios e relatório uma vez por dia. Repetir uma execução não pode duplicar efeitos.
 
 ## 3. Motor de receita e produto (5–8 horas)
 
-- [ ] Implementar as regras prioritárias: pagamento confirmado sem baixa no pedido; refund não refletido; evento duplicado; conversão indevida ou atribuição insuficiente.
+- [ ] Implementar a primeira regra: **pagamento confirmado sem baixa no pedido**. Se o pedido já foi cancelado, a prioridade é máxima.
+
+- [ ] Implementar, nesta ordem: conversão de anúncio sem pagamento confirmado; refund não refletido; evento duplicado.
 
 - [ ] Construir tela de exceções com evidências, filtros, impacto financeiro, ação proposta e aprovação.
 
@@ -118,7 +149,7 @@ Credenciais em secrets, escopos mínimos, webhook autenticado, logs sem PII, dad
 
 - [Google Ads — contas de teste](https://developers.google.com/google-ads/api/docs/best-practices/test-accounts)
 
-- [Google Ads — acesso à API](https://developers.google.com/google-ads/api/docs/api-policy/developer-token)
+- [Google Ads — níveis de acesso](https://developers.google.com/google-ads/api/docs/api-policy/access-levels)
 
 - [Google Sheets API — Node.js quickstart](https://developers.google.com/workspace/sheets/api/quickstart/nodejs)
 

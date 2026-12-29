@@ -6,14 +6,24 @@ Brief completo: `docs/revenueguard.md`. Consulte a seção pertinente antes de m
 
 ## Stack e comandos
 
-Só a fundação existe; ainda não há código de produto.
+Existe a fundação e o app `apps/web`, ainda sem código de produto.
 
-Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js, PostgreSQL (também como fila no MVP, sem RabbitMQ), Vitest, Biome, pnpm, Node 24.
+Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js com shadcn/ui, PostgreSQL (também como fila no MVP, sem RabbitMQ), Vitest, Biome, pnpm, Node 24.
 
+- `pnpm dev`: app web em desenvolvimento.
+- `pnpm build`: build de produção.
 - `pnpm check`: lint, typecheck e testes. Rode antes de concluir qualquer mudança.
 - `pnpm test <arquivo>`: um único arquivo de teste.
 - `pnpm lint:fix`: formata e corrige.
 - `pnpm db:up` / `pnpm db:down`: PostgreSQL local.
+
+## Interface
+
+- Antes de criar um componente, use ou componha os de `apps/web/src/components/ui`. Para adicionar: `cd apps/web && pnpm dlx shadcn@latest add <nome>`.
+- `components/ui` é código gerado: evite editar e nunca sobrescreva com `--overwrite` sem revisar o diff. Composições do produto ficam em `apps/web/src/components`.
+- Primitivos são Base UI (estilo `base-nova`), não Radix: use `render`, não `asChild`.
+- Cores só pelos tokens de `globals.css` (`bg-background`, `text-muted-foreground`), sem valores soltos. Tema claro e escuro.
+- Textos da interface em português.
 
 ## Regras de domínio
 
@@ -23,6 +33,7 @@ Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js, PostgreSQ
 - Toda exceção referencia a regra e as evidências (IDs externos) que a geraram.
 - A mesma cobrança em vários casos conta uma só vez no valor sob investigação.
 - "Valor sob investigação", "valor reconciliado" e "receita recuperada" são coisas distintas. Não apresente as duas primeiras como a terceira.
+- Meta e Google fazem parte do MVP: a pergunta é quanto da receita atribuída tem pagamento confirmado.
 - Conversões da Meta e do Google não se somam como vendas únicas. Sem evidência de vínculo, a receita é "não atribuída".
 - Classificação e valores vêm de regras determinísticas. LLM só explica, citando evidência, e se abstém quando ela falta.
 
@@ -39,7 +50,7 @@ Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js, PostgreSQ
 
 - Entregue fatias verticais: ingestão → regra → exceção → resolução. A primeira é "pagamento confirmado sem baixa no pedido".
 - Cada regra de conciliação precisa de testes para: divergência, caso sem problema, caso ambíguo, evento duplicado e fora de ordem.
-- Agendamento, coleta e alertas ficam no worker; não adicione ferramenta externa de automação.
+- Pedidos e pagamentos são verificados a cada poucos minutos; anúncios, uma vez por dia. Agendamento, coleta e alertas ficam no worker; não adicione ferramenta externa de automação.
 - Antes de propor uma feature, diga qual decisão ou perda financeira do cliente ela muda. Se nenhuma, não proponha.
 - Separe fato, hipótese e dado simulado em textos para cliente ou portfólio.
 
