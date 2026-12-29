@@ -2,7 +2,7 @@
 
 Conciliação de receita para pequenos e-commerces. Compara pedidos, pagamentos do PSP e mídia paga (Meta e Google), prioriza as divergências pelo valor envolvido e comprova quando foram corrigidas.
 
-> **Status:** a primeira regra, "pago sem baixa", funciona de ponta a ponta com dados fictícios. O painel lista os casos abertos, só para leitura; correção e aprovação ainda não existem.
+> **Status:** a primeira regra, "pago sem baixa", funciona de ponta a ponta com dados fictícios. O painel lista os casos abertos e em investigação, só para leitura; correção e aprovação ainda não existem.
 
 O escopo, a arquitetura e as métricas estão no [brief do projeto](docs/revenueguard.md).
 
