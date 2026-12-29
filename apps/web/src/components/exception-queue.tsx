@@ -1,4 +1,5 @@
 import { CaseCard } from '@/components/case-card';
+import { Command } from '@/components/command';
 import { LastRun } from '@/components/last-run';
 import { PanelMessage } from '@/components/panel-message';
 import { StaleRunWarning } from '@/components/stale-run-warning';
@@ -9,9 +10,16 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
   const state = panelState(result, now);
   if (!result.ok) {
     return (
-      <PanelMessage role="alert" title="Não foi possível consultar as exceções">
-        {result.error} A fila é desconhecida: pode haver pedidos pagos sem baixa. Confira se a API
-        está no ar (pnpm api) e recarregue a página.
+      <PanelMessage error title="Não foi possível consultar as exceções">
+        {result.error} A fila é desconhecida: pode haver pedidos pagos sem baixa.{' '}
+        {result.answered ? (
+          'Veja os registros da API'
+        ) : (
+          <>
+            Confira se a API está no ar (<Command>pnpm api</Command>)
+          </>
+        )}{' '}
+        e recarregue a página.
       </PanelMessage>
     );
   }
@@ -25,8 +33,8 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
       <UnderInvestigation amounts={underInvestigation} />
       {state === 'never_checked' && (
         <PanelMessage title="Nenhuma verificação feita">
-          Os pedidos e pagamentos ainda não foram conciliados. Rode pnpm worker --once e recarregue
-          a página.
+          Os pedidos e pagamentos ainda não foram conciliados. Rode{' '}
+          <Command>pnpm worker --once</Command> e recarregue a página.
         </PanelMessage>
       )}
       {state === 'no_cases' && (

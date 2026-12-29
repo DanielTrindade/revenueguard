@@ -29,7 +29,10 @@ export type CasesResponse = {
   lastRun: { finishedAt: string; inconclusive: Inconclusive[] } | null;
 };
 
-export type CasesResult = { ok: true; data: CasesResponse } | { ok: false; error: string };
+export type CasesResult =
+  | { ok: true; data: CasesResponse }
+  /** `answered` indica que a API respondeu, ainda que com erro. */
+  | { ok: false; error: string; answered: boolean };
 
 export type PanelState = 'unavailable' | 'never_checked' | 'no_cases' | 'no_cases_stale' | 'cases';
 
@@ -61,14 +64,16 @@ export function panelState(result: CasesResult, now: Date): PanelState {
 
 /** Nunca lança: qualquer falha vira um resultado de erro, que não se confunde com fila vazia. */
 async function readCases(url: string, fetcher: typeof fetch): Promise<CasesResult> {
-  const offline = { ok: false, error: 'Sem conexão com a API.' } as const;
+  const offline = { ok: false, error: 'Sem conexão com a API.', answered: false } as const;
   let response: Response;
   try {
     response = await fetcher(url, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
   } catch {
     return offline;
   }
-  if (!response.ok) return { ok: false, error: `A API respondeu HTTP ${response.status}.` };
+  if (!response.ok) {
+    return { ok: false, error: `A API respondeu HTTP ${response.status}.`, answered: true };
+  }
   // Ler e interpretar em separado: timeout ou queda no meio do corpo não é erro de formato.
   let text: string;
   try {
@@ -78,7 +83,7 @@ async function readCases(url: string, fetcher: typeof fetch): Promise<CasesResul
   }
   const body = parseJson(text);
   if (!isCasesResponse(body)) {
-    return { ok: false, error: 'A API respondeu em um formato inesperado.' };
+    return { ok: false, error: 'A API respondeu em um formato inesperado.', answered: true };
   }
   return { ok: true, data: body };
 }

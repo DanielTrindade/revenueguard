@@ -1,12 +1,4 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import type { CasesResponse } from '@/lib/cases';
 import { formatDateTime, formatElapsed } from '@/lib/format';
 import { inconclusiveLabel } from '@/lib/labels';
@@ -32,22 +24,17 @@ export function LastRun({ run, now }: { run: NonNullable<CasesResponse['lastRun'
             <p className="text-muted-foreground">
               Falta evidência para afirmar que há divergência nestes pagamentos.
             </p>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Pagamento</TableHead>
-                  <TableHead>Motivo</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {run.inconclusive.map(({ paymentId, reason }) => (
-                  <TableRow key={paymentId}>
-                    <TableCell className="tabular-nums">{paymentId}</TableCell>
-                    <TableCell className="whitespace-normal">{inconclusiveLabel(reason)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <ul className="divide-y">
+              {run.inconclusive.map(({ paymentId, reason }) => (
+                <li
+                  key={paymentId}
+                  className="grid gap-x-4 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+                >
+                  <span className="wrap-anywhere tabular-nums">Pagamento {paymentId}</span>
+                  <span className="wrap-anywhere">{inconclusiveLabel(reason)}</span>
+                </li>
+              ))}
+            </ul>
           </>
         )}
       </CardContent>

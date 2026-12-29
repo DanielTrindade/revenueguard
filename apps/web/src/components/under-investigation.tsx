@@ -1,12 +1,16 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Amount } from '@/lib/cases';
 import { formatMoney } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 /** Um total por moeda: moedas diferentes nunca são somadas. */
 export function UnderInvestigation({ amounts }: { amounts: Amount[] }) {
   if (amounts.length === 0) return null;
   return (
-    <section aria-label="Valor sob investigação" className="grid gap-3 sm:grid-cols-2">
+    <section
+      aria-label="Valor sob investigação"
+      className={cn('grid gap-3', amounts.length > 1 && 'sm:grid-cols-2')}
+    >
       {amounts.map(({ currency, cents }) => (
         <Card key={currency}>
           <CardHeader>

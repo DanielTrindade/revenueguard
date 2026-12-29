@@ -77,7 +77,7 @@ test.each([
       ? new Response(null, { status: 500 })
       : Response.json(response()),
   );
-  expect(result).toEqual({ ok: false, error: 'A API respondeu HTTP 500.' });
+  expect(result).toEqual({ ok: false, error: 'A API respondeu HTTP 500.', answered: true });
 });
 
 test.each([
@@ -95,12 +95,16 @@ test.each([
     });
     return new Response(body);
   });
-  expect(result).toEqual({ ok: false, error: 'Sem conexão com a API.' });
+  expect(result).toEqual({ ok: false, error: 'Sem conexão com a API.', answered: false });
 });
 
 test('JSON inválido lido por inteiro é erro de formato', async () => {
   const result = await loadCases('http://api', async () => new Response('{"cases":['));
-  expect(result).toEqual({ ok: false, error: 'A API respondeu em um formato inesperado.' });
+  expect(result).toEqual({
+    ok: false,
+    error: 'A API respondeu em um formato inesperado.',
+    answered: true,
+  });
 });
 
 describe('escolha do estado', () => {
