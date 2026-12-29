@@ -67,13 +67,17 @@ Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da rec
 
 ## Modelo de dados mínimo
 
-- `orders`, `payment_events`, `refunds`: identificadores externos, moeda, valor em centavos, data e status.
+- `source_events`: ledger que só recebe inserções, deduplicado por fonte, ID externo e conteúdo. Guarda campos normalizados, sem dados pessoais.
+
+- `orders`, `payments`: estado atual derivado do ledger, com identificadores externos, moeda, valor em centavos, data e status. Reembolsos ficam no pagamento.
 
 - `campaign_snapshots`: plataforma, conta, campanha, período, gasto e conversões reportadas; não misturar moedas nem janelas incompatíveis.
 
 - `attribution_links`: origem UTM/click ID quando houver evidência autorizada e identificador interno da sessão/pedido. Sem atribuição inventada.
 
-- `reconciliation_cases`: regra, referências das evidências, valor exposto, prioridade, estado e ação proposta.
+- `reconciliation_cases`: regra, referências das evidências, valor exposto, prioridade, estado e desfecho.
+
+- `reconciliation_runs`: resultado de cada ciclo, incluindo os pagamentos inconclusivos e o motivo.
 
 - `resolution_audit`: quem aprovou, operação/idempotency key, resultado e data.
 
@@ -83,11 +87,13 @@ Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da rec
 
 - [ ] Definir um cliente fictício no perfil WooCommerce + Mercado Pago, seus três problemas prioritários e um processo manual de conciliação de referência.
 
-- [ ] Criar repositório `revenueguard`, Docker Compose, banco, dados sintéticos e simulador HTTP de checkout/PSP, com pelo menos 100 pedidos e falhas conhecidas.
+- [x] Criar repositório `revenueguard`, Docker Compose, banco, dados sintéticos e simulador HTTP de checkout/PSP, com pelo menos 100 pedidos e falhas conhecidas.
 
 - [ ] Definir contratos dos adaptadores e regras de dinheiro, status, timezone e janela de análise.
 
-- [ ] Implementar ingestão de eventos em um ledger imutável lógico, deduplicação e reprocessamento.
+- [x] Implementar ingestão de eventos em um ledger imutável lógico, com deduplicação.
+
+- [ ] Reconstruir o estado atual a partir do ledger (reprocessamento).
 
 ## 2. Integrações oficiais (4–8 horas)
 
@@ -101,7 +107,7 @@ Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da rec
 
 ## 3. Motor de receita e produto (5–8 horas)
 
-- [ ] Implementar a primeira regra: **pagamento confirmado sem baixa no pedido**. Se o pedido já foi cancelado, a prioridade é máxima.
+- [x] Implementar a primeira regra: **pagamento confirmado sem baixa no pedido**. Se o pedido já foi cancelado, a prioridade é máxima.
 
 - [ ] Implementar, nesta ordem: conversão de anúncio sem pagamento confirmado; refund não refletido; evento duplicado.
 

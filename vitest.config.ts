@@ -2,7 +2,18 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    // Remover quando existir o primeiro teste.
-    passWithNoTests: true,
+    projects: [
+      {
+        test: {
+          name: 'unit',
+          include: ['apps/{server,simulator}/**/*.test.ts'],
+          exclude: ['**/node_modules/**', '**/*.integration.test.ts'],
+        },
+      },
+      {
+        // Precisa de um PostgreSQL em execução; veja DATABASE_URL no .env.example.
+        test: { name: 'integration', include: ['apps/server/**/*.integration.test.ts'] },
+      },
+    ],
   },
 });
