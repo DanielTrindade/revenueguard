@@ -36,6 +36,47 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
       .send(orders.slice((page - 1) * perPage, page * perPage));
   });
 
+  // Só o simulador tem esta rota: é como o servidor confirma onde vai escrever.
+  app.get('/__simulator', async () => ({ simulator: 'revenueguard' }));
+
+  app.get('/wp-json/wc/v3/orders/:id', async (request, reply) => {
+    if (request.headers.authorization !== basic) {
+      return reply.code(401).send({ code: 'woocommerce_rest_cannot_view' });
+    }
+    const order = findOrder(request.params);
+    return order ?? reply.code(404).send({ code: 'woocommerce_rest_shop_order_invalid_id' });
+  });
+
+  // Única escrita: `set_paid`, que como no WooCommerce não age em pedido que já teve baixa.
+  app.put('/wp-json/wc/v3/orders/:id', async (request, reply) => {
+    if (request.headers.authorization !== basic) {
+      return reply.code(401).send({ code: 'woocommerce_rest_cannot_edit' });
+    }
+    const order = findOrder(request.params);
+    if (!order) return reply.code(404).send({ code: 'woocommerce_rest_shop_order_invalid_id' });
+    const body = request.body as { set_paid?: unknown; transaction_id?: unknown } | undefined;
+    if (body?.set_paid !== true || typeof body.transaction_id !== 'string') {
+      return reply.code(400).send({ code: 'rest_invalid_param' });
+    }
+    if (['pending', 'on-hold', 'failed', 'cancelled'].includes(order.status)) {
+      const now = new Date().toISOString().slice(0, 19);
+      order.status = 'processing';
+      order.transaction_id = body.transaction_id;
+      order.date_paid_gmt = now;
+      order.date_modified_gmt = now;
+    }
+    return order;
+  });
+
+  app.get('/v1/payments/:id', async (request, reply) => {
+    if (request.headers.authorization !== `Bearer ${options.accessToken}`) {
+      return reply.code(401).send({ message: 'invalid access token', status: 401 });
+    }
+    const { id } = request.params as { id: string };
+    const payment = dataset.payments.find((candidate) => String(candidate.id) === id);
+    return payment ?? reply.code(404).send({ message: 'payment not found', status: 404 });
+  });
+
   app.get('/v1/payments/search', async (request, reply) => {
     if (request.headers.authorization !== `Bearer ${options.accessToken}`) {
       return reply.code(401).send({ message: 'invalid access token', status: 401 });
@@ -59,6 +100,11 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
   });
 
   return app;
+
+  function findOrder(params: unknown) {
+    const { id } = params as { id: string };
+    return dataset.orders.find((order) => String(order.id) === id);
+  }
 }
 
 /** As datas `_gmt` do WooCommerce vêm sem fuso. */

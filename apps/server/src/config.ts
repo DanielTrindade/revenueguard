@@ -1,3 +1,4 @@
+import type { CorrectionConfig } from './corrections.ts';
 import type { CycleConfig } from './cycle.ts';
 
 export function required(name: string): string {
@@ -26,4 +27,11 @@ export function cycleConfig(): CycleConfig {
     },
     toleranceMs: positive('SETTLEMENT_TOLERANCE_MINUTES', 5) * 60_000,
   };
+}
+
+/** `null` desliga as correções, que é o padrão: só `simulator` as habilita. */
+export function correctionConfig(): CorrectionConfig | null {
+  if (process.env.CORRECTIONS_TARGET !== 'simulator') return null;
+  const { woocommerce, mercadoPago } = cycleConfig();
+  return { woocommerce, mercadoPago };
 }

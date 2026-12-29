@@ -14,8 +14,8 @@ export type Verdict =
     }
   | { kind: 'divergent'; priority: 'critical' | 'high'; exposedCents: number };
 
-const SETTLED = new Set(['processing', 'completed']);
-const UNSETTLED = new Set(['pending', 'on-hold', 'failed']);
+export const SETTLED = new Set(['processing', 'completed']);
+export const UNSETTLED = new Set(['pending', 'on-hold', 'failed']);
 
 /** Pagamento confirmado no PSP sem baixa no pedido da loja. */
 export function evaluate(

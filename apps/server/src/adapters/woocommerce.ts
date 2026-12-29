@@ -10,16 +10,89 @@ type RawOrder = {
   currency: string;
   total: string;
   date_modified_gmt: string;
+  transaction_id?: string;
 };
 
+/** Leitura de um pedido só, com a transação que lhe deu baixa (vazia se não houver). */
+export type OrderWithTransaction = Order & { transactionId: string };
+
 const PER_PAGE = 100;
+
+export const WRITE_TIMEOUT_MS = 10_000;
+
+/** A loja respondeu e rejeitou a escrita (4xx). */
+export class WriteRejectedError extends Error {}
+
+/**
+ * Confirma que o alvo se declara o simulador. Qualquer falha ou resposta diferente vale como não.
+ */
+export async function isSimulator(config: WooCommerceConfig): Promise<boolean> {
+  try {
+    const response = await fetch(new URL('/__simulator', config.url), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = (await response.json()) as { simulator?: unknown };
+    return response.ok && body.simulator === 'revenueguard';
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchOrder(
+  config: WooCommerceConfig,
+  id: string,
+): Promise<OrderWithTransaction> {
+  const url = new URL(`/wp-json/wc/v3/orders/${encodeURIComponent(id)}`, config.url);
+  return toOrderWithTransaction((await getJson(url, authorization(config))) as RawOrder);
+}
+
+/**
+ * Dá baixa no pedido. Uma única chamada: sem nova tentativa e sem seguir redirecionamento, para
+ * não repetir a escrita nem desviá-la do alvo verificado.
+ */
+export async function markOrderPaid(
+  config: WooCommerceConfig,
+  id: string,
+  transactionId: string,
+  timeoutMs = WRITE_TIMEOUT_MS,
+): Promise<OrderWithTransaction> {
+  const response = await fetch(
+    new URL(`/wp-json/wc/v3/orders/${encodeURIComponent(id)}`, config.url),
+    {
+      method: 'PUT',
+      headers: {
+        authorization: authorization(config),
+        accept: 'application/json',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ set_paid: true, transaction_id: transactionId }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    },
+  );
+  if (!response.ok) {
+    await response.body?.cancel();
+    const message = `WooCommerce: HTTP ${response.status} ao dar baixa`;
+    if (response.status < 500) throw new WriteRejectedError(message);
+    throw new Error(message);
+  }
+  return toOrderWithTransaction((await response.json()) as RawOrder);
+}
+
+function toOrderWithTransaction(raw: RawOrder): OrderWithTransaction {
+  return { ...toOrder(raw), transactionId: raw.transaction_id ?? '' };
+}
+
+function authorization({ consumerKey, consumerSecret }: WooCommerceConfig): string {
+  return `Basic ${Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64')}`;
+}
 
 /**
  * Ordena por ID, que não muda: um pedido alterado durante a paginação não desloca os demais.
  */
 export async function fetchOrders(config: WooCommerceConfig, since: Date): Promise<Order[]> {
-  const credentials = Buffer.from(`${config.consumerKey}:${config.consumerSecret}`);
-  const authorization = `Basic ${credentials.toString('base64')}`;
+  const credentials = authorization(config);
   const orders: Order[] = [];
   for (let page = 1; ; page++) {
     const url = new URL('/wp-json/wc/v3/orders', config.url);
@@ -31,7 +104,7 @@ export async function fetchOrders(config: WooCommerceConfig, since: Date): Promi
       per_page: String(PER_PAGE),
       page: String(page),
     }).toString();
-    const batch = (await getJson(url, authorization)) as RawOrder[];
+    const batch = (await getJson(url, credentials)) as RawOrder[];
     if (!Array.isArray(batch)) throw new Error('WooCommerce: resposta inesperada em orders');
     orders.push(...batch.map(toOrder));
     if (batch.length < PER_PAGE) return orders;
