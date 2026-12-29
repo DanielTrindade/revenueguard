@@ -12,7 +12,7 @@ O nome é gravado como declarado; não há login.
 | `pending`         | Chave reservada; a escrita pode ou não ter saído | não   |
 | `uncertain`       | A escrita saiu e a baixa não foi confirmada      | não   |
 | `applied`         | Baixa confirmada, pela resposta ou por releitura | sim   |
-| `already_settled` | O pedido já tinha baixa; nada foi escrito        | sim   |
+| `already_settled` | O pedido já tinha baixa, que não é da tentativa  | sim   |
 | `refused`         | Recusada antes de escrever, com o motivo         | sim   |
 | `failed`          | Fonte indisponível, ou releitura sem a baixa     | sim   |
 
@@ -25,10 +25,13 @@ prazo do envio tiver passado. Nova escrita exige chave nova.
 - Chave única. Duas recusas são registradas sem consumir a chave: chave usada em outro caso e
   pedido ocupado (repetir a mesma chave depois obtém o resultado).
 - No máximo uma tentativa `pending`, `uncertain` ou `applied` por caso.
+- No máximo uma tentativa `pending` ou `uncertain` por pedido, mesmo com mais de um caso nele.
 - Trava consultiva de sessão por pedido durante a tentativa. Se o processo cair, a conexão fecha e a
   trava é liberada; um `pending` encontrado com a trava em mãos está órfão. A trava não expira.
 - Junto com o envio, grava-se `settle_after`: timeout de escrita (10 s) mais margem (60 s). Antes
-  disso, a tentativa sem baixa fica em aberto e o caso não aceita outra escrita.
+  disso, a tentativa sem baixa fica em aberto e o pedido não aceita outra escrita.
+- Uma baixa só é da tentativa se o `transaction_id` do pedido for o pagamento dela. Senão, ela
+  termina `already_settled` com o motivo `settled_by_other_transaction`.
 
 ## Passos
 
@@ -39,11 +42,12 @@ durante chamadas HTTP.
 2. Trava do pedido. Ocupada: recusa `correction_in_progress`.
 3. Trava do alvo (abaixo). Falhou: recusa sem escrever.
 4. Conclui tentativas órfãs ou incertas do pedido, só por leitura. Sem `before`, nada foi escrito.
+   Se alguma continuar em aberto, recusa `previous_outcome_unknown`.
 5. Reserva a chave (`pending`).
 6. Exige caso aberto ou em investigação; lê pagamento e pedido atuais; aplica a regra pura.
 7. Grava `before` e `settle_after` (antes de escrever).
 8. Uma única escrita, sem nova tentativa e sem seguir redirecionamento.
-9. Sucesso: `applied` com `after`. Qualquer outra resposta: `uncertain`, relê o pedido e, se houver
+9. Sucesso com a transação deste pagamento: `applied` com `after`. Qualquer outra resposta: `uncertain`, relê o pedido e, se houver
    baixa, `applied`; se a loja rejeitou (4xx) e não há baixa, `failed`; senão continua `uncertain`.
 
 O caso não muda aqui. Quem o resolve é o ciclo seguinte, ao coletar o pedido com baixa.

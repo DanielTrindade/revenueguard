@@ -10,7 +10,11 @@ type RawOrder = {
   currency: string;
   total: string;
   date_modified_gmt: string;
+  transaction_id?: string;
 };
+
+/** Leitura de um pedido só, com a transação que lhe deu baixa (vazia se não houver). */
+export type OrderWithTransaction = Order & { transactionId: string };
 
 const PER_PAGE = 100;
 
@@ -35,9 +39,12 @@ export async function isSimulator(config: WooCommerceConfig): Promise<boolean> {
   }
 }
 
-export async function fetchOrder(config: WooCommerceConfig, id: string): Promise<Order> {
+export async function fetchOrder(
+  config: WooCommerceConfig,
+  id: string,
+): Promise<OrderWithTransaction> {
   const url = new URL(`/wp-json/wc/v3/orders/${encodeURIComponent(id)}`, config.url);
-  return toOrder((await getJson(url, authorization(config))) as RawOrder);
+  return toOrderWithTransaction((await getJson(url, authorization(config))) as RawOrder);
 }
 
 /**
@@ -49,7 +56,7 @@ export async function markOrderPaid(
   id: string,
   transactionId: string,
   timeoutMs = WRITE_TIMEOUT_MS,
-): Promise<Order> {
+): Promise<OrderWithTransaction> {
   const response = await fetch(
     new URL(`/wp-json/wc/v3/orders/${encodeURIComponent(id)}`, config.url),
     {
@@ -70,7 +77,11 @@ export async function markOrderPaid(
     if (response.status < 500) throw new WriteRejectedError(message);
     throw new Error(message);
   }
-  return toOrder((await response.json()) as RawOrder);
+  return toOrderWithTransaction((await response.json()) as RawOrder);
+}
+
+function toOrderWithTransaction(raw: RawOrder): OrderWithTransaction {
+  return { ...toOrder(raw), transactionId: raw.transaction_id ?? '' };
 }
 
 function authorization({ consumerKey, consumerSecret }: WooCommerceConfig): string {

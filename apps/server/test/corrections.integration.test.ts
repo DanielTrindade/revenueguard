@@ -28,6 +28,7 @@ let corrections: CorrectionConfig;
 let fault: 'lost_before' | 'lost_after' | 'slow' | 'late' | 'rejected' | 'redirect' | undefined;
 let requests: number;
 let redirectTo: string;
+let settledElsewhere: boolean;
 let writes: number;
 let readsDown: boolean;
 
@@ -53,6 +54,7 @@ beforeEach(async () => {
   fault = undefined;
   writes = 0;
   requests = 0;
+  settledElsewhere = false;
   readsDown = false;
   dataset = createDataset(now);
   simulator = buildSimulator({
@@ -70,6 +72,8 @@ beforeEach(async () => {
     }
     if (request.method !== 'PUT') return;
     writes++;
+    // Outra origem dá a baixa entre a leitura e a escrita.
+    if (settledElsewhere) settle(1018, 'outra-transacao');
     if (fault === 'rejected') return reply.code(400).send({});
     if (fault === 'redirect') return reply.redirect(redirectTo, 307);
     // O efeito acontece depois de o servidor já ter desistido de esperar.
@@ -123,6 +127,11 @@ async function correct(caseId: number, key: string, approvedBy = 'Ana', target =
     payload: { approvedBy },
   });
   return { code: response.statusCode, ...response.json().correction };
+}
+
+function settle(orderId: number, transactionId: string) {
+  order(orderId).status = 'processing';
+  order(orderId).transaction_id = transactionId;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -374,7 +383,7 @@ test('incerto aplicado depois é reconhecido sem nova escrita', async () => {
   const id = await caseOf(1018);
   fault = 'lost_before';
   await correct(id, 'chave-0001');
-  order(1018).status = 'processing';
+  settle(1018, '900018');
   fault = undefined;
   expect(await correct(id, 'chave-0002')).toMatchObject({ code: 409, reason: 'already_corrected' });
   expect(await correct(id, 'chave-0001')).toMatchObject({ status: 'applied' });
@@ -393,6 +402,92 @@ test('incerto com a loja ilegível continua incerto e bloqueia nova escrita', as
   expect(writes).toBe(1);
 });
 
+test.each([
+  ['outro pagamento', '900600'],
+  ['baixa manual, sem transação', ''],
+])('não se atribui a baixa de outra origem: %s', async (_, transactionId) => {
+  const id = await caseOf(1018);
+  fault = 'lost_before';
+  await correct(id, 'chave-0001');
+  settle(1018, transactionId);
+  fault = undefined;
+  expect(await correct(id, 'chave-0001')).toMatchObject({
+    code: 200,
+    status: 'already_settled',
+    reason: 'settled_by_other_transaction',
+  });
+  expect(writes).toBe(1);
+});
+
+test('baixa de outra origem entre a leitura e a escrita não vira applied', async () => {
+  settledElsewhere = true;
+  expect(await correct(await caseOf(1018), 'chave-0001')).toMatchObject({
+    status: 'already_settled',
+    reason: 'settled_by_other_transaction',
+    after: { order: { transactionId: 'outra-transacao' } },
+  });
+});
+
+/** Um segundo pagamento aprovado do pedido 1018 abre um segundo caso. */
+async function secondCase(): Promise<number> {
+  dataset.payments.push({
+    ...payment(900_018),
+    id: 900_600,
+    date_last_updated: now.toISOString(),
+  });
+  await runCycle(pool, config, new Date(now.getTime() + 60_000));
+  const { rows } = await pool.query(
+    "SELECT id FROM reconciliation_cases WHERE payment_external_id = '900600'",
+  );
+  return rows[0].id;
+}
+
+test('dois pagamentos do pedido: com a primeira incerta, a segunda não escreve', async () => {
+  const first = await caseOf(1018);
+  const second = await secondCase();
+  fault = 'late';
+  const target = buildApi(pool, { corrections: { ...corrections, writeTimeoutMs: 100 } });
+  expect(await correct(first, 'chave-0001', 'Ana', target)).toMatchObject({ status: 'uncertain' });
+  expect(await correct(second, 'chave-0002', 'Bia', target)).toMatchObject({
+    code: 409,
+    reason: 'previous_outcome_unknown',
+  });
+
+  await vi.waitFor(() => expect(order(1018).status).toBe('processing'), { timeout: 3000 });
+  fault = undefined;
+  expect(await correct(second, 'chave-0003', 'Bia', target)).toMatchObject({
+    status: 'already_settled',
+  });
+  expect(writes).toBe(1);
+  expect((await audit()).filter((row) => row.status === 'applied')).toMatchObject([
+    { idempotency_key: 'chave-0001' },
+  ]);
+  await target.close();
+});
+
+test('o pendente do segundo caso não toma para si a baixa do primeiro', async () => {
+  const second = await secondCase();
+  await orphan(second, { payment: { externalId: '900600' } });
+  settle(1018, '900018');
+  expect(await correct(second, 'chave-orfa')).toMatchObject({
+    status: 'already_settled',
+    reason: 'settled_by_other_transaction',
+  });
+  expect(writes).toBe(0);
+});
+
+test('o banco impede duas escritas em aberto no mesmo pedido', async () => {
+  const insert = (caseId: number, key: string) =>
+    pool.query(
+      `INSERT INTO resolution_audit
+         (case_id, order_external_id, idempotency_key, approved_by, operation, status)
+       VALUES ($1, '1018', $2, 'Ana', 'mark_order_paid', 'uncertain')`,
+      [caseId, key],
+    );
+  await insert(1, 'chave-0001');
+  await expect(insert(2, 'chave-0002')).rejects.toThrow('one_unfinished_per_order');
+});
+
 test('rejeição da loja vira falha, e outra chave pode tentar', async () => {
   const id = await caseOf(1018);
   fault = 'rejected';
@@ -403,6 +498,8 @@ test('rejeição da loja vira falha, e outra chave pode tentar', async () => {
   fault = undefined;
   expect(await correct(id, 'chave-0002')).toMatchObject({ status: 'applied' });
 });
+
+const sent = { payment: { externalId: '900018' } };
 
 /** O que sobra no banco quando o processo morre no meio de uma tentativa. */
 async function orphan(caseId: number, before: object | null) {
@@ -426,7 +523,7 @@ test('queda antes da escrita não deixa o caso travado', async () => {
 
 test('queda durante a escrita: o pendente espera o prazo para ser dado como não aplicado', async () => {
   const id = await caseOf(1018);
-  await orphan(id, {});
+  await orphan(id, sent);
   await pool.query("UPDATE resolution_audit SET settle_after = now() + interval '1 minute'");
   expect(await correct(id, 'chave-orfa')).toMatchObject({ code: 202, status: 'pending' });
   expect(await correct(id, 'chave-0002')).toMatchObject({ reason: 'previous_outcome_unknown' });
@@ -438,8 +535,8 @@ test('queda durante a escrita: o pendente espera o prazo para ser dado como não
 
 test('queda depois da escrita é concluída por leitura, sem escrever de novo', async () => {
   const id = await caseOf(1018);
-  await orphan(id, {});
-  order(1018).status = 'processing';
+  await orphan(id, sent);
+  settle(1018, '900018');
   expect(await correct(id, 'chave-orfa')).toMatchObject({
     status: 'applied',
     reason: 'confirmed_by_read',

@@ -4,6 +4,7 @@ import {
   fetchOrder,
   isSimulator,
   markOrderPaid,
+  type OrderWithTransaction,
   type WooCommerceConfig,
   WRITE_TIMEOUT_MS,
   WriteRejectedError,
@@ -101,6 +102,15 @@ export async function requestCorrection(
     await settleUnfinished(client, config, orderId);
     existing = await findByKey(client, request.idempotencyKey);
     if (existing) return existing;
+    // O que continua em aberto, mesmo de outro caso do pedido, ainda pode chegar à loja.
+    const { rowCount } = await client.query(
+      `SELECT 1 FROM resolution_audit
+       WHERE order_external_id = $1 AND status IN ('pending', 'uncertain')`,
+      [orderId],
+    );
+    if (rowCount) {
+      return await refuseNew(client, request, orderId, 'previous_outcome_unknown');
+    }
 
     return await attempt(client, config, request, orderId);
   } finally {
@@ -179,7 +189,7 @@ async function attempt(
       writeTimeoutMs,
     );
     if (SETTLED.has(order.status)) {
-      return await save(client, id, 'applied', null, { after: { order } });
+      return await conclude(client, id, order, item.paymentId, null);
     }
   } catch (error) {
     rejected = error instanceof WriteRejectedError;
@@ -190,7 +200,7 @@ async function attempt(
   const order = await fetchOrder(config.woocommerce, item.orderId).catch(() => undefined);
   if (!order) return uncertain;
   if (SETTLED.has(order.status)) {
-    return await save(client, id, 'applied', 'confirmed_by_read', { after: { order } });
+    return await conclude(client, id, order, item.paymentId, 'confirmed_by_read');
   }
   if (rejected) return await save(client, id, 'failed', 'write_rejected', { after: { order } });
   // A escrita ainda pode estar a caminho; a próxima solicitação relê antes de concluir.
@@ -218,11 +228,30 @@ async function settleUnfinished(client: PoolClient, config: CorrectionConfig, or
     const order = await fetchOrder(config.woocommerce, orderId).catch(() => undefined);
     if (!order) continue;
     if (SETTLED.has(order.status)) {
-      await save(client, row.id, 'applied', 'confirmed_by_read', { after: { order } });
+      const paymentId = row.before.payment.externalId;
+      await conclude(client, row.id, order, paymentId, 'confirmed_by_read');
     } else if (row.expired) {
       await save(client, row.id, 'failed', 'not_applied', { after: { order } });
     }
   }
+}
+
+/**
+ * Conclui uma escrita enviada cujo pedido tem baixa. Só é desta tentativa se a transação gravada
+ * for o pagamento dela; senão a baixa é de outra origem, e `set_paid` já não tem como agir.
+ */
+async function conclude(
+  client: PoolClient,
+  id: number,
+  order: OrderWithTransaction,
+  paymentId: string,
+  reason: 'confirmed_by_read' | null,
+) {
+  return order.transactionId === paymentId
+    ? await save(client, id, 'applied', reason, { after: { order } })
+    : await save(client, id, 'already_settled', 'settled_by_other_transaction', {
+        after: { order },
+      });
 }
 
 /** Todas as travas precisam passar. Devolve o motivo da recusa. */
