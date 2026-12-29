@@ -73,6 +73,7 @@ export function CaseCard({
         <p className="text-muted-foreground">
           Aprovação ou última atualização do pagamento {formatElapsed(item.occurredAt, now)}.
         </p>
+        <h4 className="font-medium">Evidências</h4>
         <Evidence
           source="Pagamento (Mercado Pago)"
           fields={[

@@ -4,7 +4,7 @@ export type EvidenceField = { label: string; value: string };
 export function Evidence({ source, fields }: { source: string; fields: EvidenceField[] }) {
   return (
     <section className="rounded-lg border p-3">
-      <h4 className="mb-2 font-medium">{source}</h4>
+      <h5 className="mb-2 font-medium">{source}</h5>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-4">
         {fields.map(({ label, value }) => (
           <div key={label} className="min-w-0">

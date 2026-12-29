@@ -13,7 +13,9 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
       <PanelMessage error title="Não foi possível consultar as exceções">
         {result.error} A fila é desconhecida: pode haver pedidos pagos sem baixa.{' '}
         {result.answered ? (
-          'Veja os registros da API'
+          <>
+            Para ver o detalhe do erro, abra <Command>GET /cases</Command> na API
+          </>
         ) : (
           <>
             Confira se a API está no ar (<Command>pnpm api</Command>)
