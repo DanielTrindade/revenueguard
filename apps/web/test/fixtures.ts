@@ -4,6 +4,7 @@ import type { CasesResponse, ExceptionCase } from '../src/lib/cases';
 export const exceptionCase = (): ExceptionCase => ({
   id: 1,
   rule: 'paid_without_settlement',
+  status: 'open',
   priority: 'high',
   paymentId: '900018',
   orderId: '1018',

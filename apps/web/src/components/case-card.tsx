@@ -52,6 +52,7 @@ export function CaseCard({
           <span className="font-semibold text-lg tabular-nums">
             {formatMoney(item.exposedCents, item.currency)}
           </span>
+          {item.status === 'investigating' && <Badge variant="outline">Em investigação</Badge>}
           <Badge variant={item.priority === 'critical' ? 'destructive' : 'secondary'}>
             {PRIORITY_LABEL[item.priority]}
           </Badge>

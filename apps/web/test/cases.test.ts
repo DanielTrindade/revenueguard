@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
+  type CasesResult,
+  type ExceptionCase,
   isRunStale,
   loadCases,
   panelState,
@@ -16,16 +18,89 @@ const now = new Date('2026-12-29T12:01:00.000Z');
 const stateOf = async (body: unknown, status?: number) =>
   panelState(await answering(body, status), now);
 
-test('consulta /cases sem cache e preserva a ordem da API', async () => {
-  const cases = [{ ...exceptionCase(), id: 2, priority: 'critical' as const }, exceptionCase()];
-  let request: [unknown, RequestInit | undefined] | undefined;
-  const result = await loadCases('http://api', async (url, init) => {
-    request = [url, init];
-    return Response.json(response({ cases }));
+// Responde a cada uma das duas leituras com os casos do status pedido.
+const byStatus =
+  (open: ExceptionCase[], investigating: ExceptionCase[]): typeof fetch =>
+  async (url) =>
+    Response.json(
+      response({ cases: String(url).includes('status=investigating') ? investigating : open }),
+    );
+
+const item = (id: number, overrides: Partial<ExceptionCase> = {}): ExceptionCase => ({
+  ...exceptionCase(),
+  id,
+  ...overrides,
+});
+
+const idsOf = (result: CasesResult) => result.ok && result.data.cases.map(({ id }) => id);
+
+test('lê abertos e em investigação sem cache', async () => {
+  const requests: [string, RequestCache | undefined][] = [];
+  await loadCases('http://api', async (url, init) => {
+    requests.push([String(url), init?.cache]);
+    return Response.json(response());
   });
-  expect(request?.[0]).toBe('http://api/cases');
-  expect(request?.[1]?.cache).toBe('no-store');
-  expect(result.ok && result.data.cases.map((item) => item.id)).toEqual([2, 1]);
+  expect(requests).toEqual([
+    ['http://api/cases', 'no-store'],
+    ['http://api/cases?status=investigating', 'no-store'],
+  ]);
+});
+
+test('intercala as duas listas na ordem da API: crítico, valor e id', async () => {
+  const open = [item(3, { exposedCents: 900 }), item(5, { exposedCents: 100 })];
+  const investigating = [
+    item(4, { status: 'investigating', priority: 'critical', exposedCents: 50 }),
+    item(2, { status: 'investigating', exposedCents: 900 }),
+    item(1, { status: 'investigating', exposedCents: 500 }),
+  ];
+  expect(idsOf(await loadCases('http://api', byStatus(open, investigating)))).toEqual([
+    4, 2, 3, 1, 5,
+  ]);
+});
+
+test('só casos em investigação não é fila vazia', async () => {
+  const only = [item(1, { status: 'investigating' })];
+  expect(panelState(await loadCases('http://api', byStatus([], only)), now)).toBe('cases');
+});
+
+test('caso que vem nas duas leituras aparece uma vez', async () => {
+  const fetcher = byStatus([item(1)], [item(1, { status: 'investigating' })]);
+  expect(idsOf(await loadCases('http://api', fetcher))).toEqual([1]);
+});
+
+test.each([
+  ['abertos', false],
+  ['em investigação', true],
+])('falha ao ler os casos %s é erro, nunca lista parcial', async (_, failInvestigating) => {
+  const result = await loadCases('http://api', async (url) =>
+    String(url).includes('status=investigating') === failInvestigating
+      ? new Response(null, { status: 500 })
+      : Response.json(response()),
+  );
+  expect(result).toEqual({ ok: false, error: 'A API respondeu HTTP 500.' });
+});
+
+test.each([
+  ['timeout', new DOMException('timeout', 'TimeoutError')],
+  ['conexão interrompida', new TypeError('terminated')],
+])('%s no meio do corpo é falta de conexão, não formato', async (_, error) => {
+  const result = await loadCases('http://api', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"cases":['));
+      },
+      pull(controller) {
+        controller.error(error);
+      },
+    });
+    return new Response(body);
+  });
+  expect(result).toEqual({ ok: false, error: 'Sem conexão com a API.' });
+});
+
+test('JSON inválido lido por inteiro é erro de formato', async () => {
+  const result = await loadCases('http://api', async () => new Response('{"cases":['));
+  expect(result).toEqual({ ok: false, error: 'A API respondeu em um formato inesperado.' });
 });
 
 describe('escolha do estado', () => {

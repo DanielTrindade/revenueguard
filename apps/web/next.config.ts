@@ -1,11 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import type { NextConfig } from 'next';
 
+// Relativo a esta pasta: o Next pode ser iniciado de qualquer diretório.
+const rootEnv = join(__dirname, '../../.env');
+
 // A API lê o .env da raiz. O painel pega de lá só a API_PORT, sem levar os segredos para o
 // próprio processo; o ambiente já definido prevalece.
-if (!process.env.API_PORT && existsSync('../../.env')) {
-  const { API_PORT } = parseEnv(readFileSync('../../.env', 'utf8'));
+if (!process.env.API_PORT && existsSync(rootEnv)) {
+  const { API_PORT } = parseEnv(readFileSync(rootEnv, 'utf8'));
   if (API_PORT) process.env.API_PORT = API_PORT;
 }
 

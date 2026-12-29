@@ -8,6 +8,7 @@ export type CaseEvidence = {
 export type ExceptionCase = {
   id: number;
   rule: string;
+  status: 'open' | 'investigating';
   priority: 'critical' | 'high';
   paymentId: string;
   orderId: string;
@@ -59,25 +60,62 @@ export function panelState(result: CasesResult, now: Date): PanelState {
 }
 
 /** Nunca lança: qualquer falha vira um resultado de erro, que não se confunde com fila vazia. */
-export async function loadCases(
-  baseUrl: string,
-  fetcher: typeof fetch = fetch,
-): Promise<CasesResult> {
+async function readCases(url: string, fetcher: typeof fetch): Promise<CasesResult> {
+  const offline = { ok: false, error: 'Sem conexão com a API.' } as const;
   let response: Response;
   try {
-    response = await fetcher(`${baseUrl}/cases`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(5000),
-    });
+    response = await fetcher(url, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
   } catch {
-    return { ok: false, error: 'Sem conexão com a API.' };
+    return offline;
   }
   if (!response.ok) return { ok: false, error: `A API respondeu HTTP ${response.status}.` };
-  const body: unknown = await response.json().catch(() => undefined);
+  // Ler e interpretar em separado: timeout ou queda no meio do corpo não é erro de formato.
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return offline;
+  }
+  const body = parseJson(text);
   if (!isCasesResponse(body)) {
     return { ok: false, error: 'A API respondeu em um formato inesperado.' };
   }
   return { ok: true, data: body };
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A mesma ordem de GET /cases, para intercalar as duas listas. */
+function byPriority(a: ExceptionCase, b: ExceptionCase): number {
+  return (
+    Number(b.priority === 'critical') - Number(a.priority === 'critical') ||
+    b.exposedCents - a.exposedCents ||
+    a.id - b.id
+  );
+}
+
+/** Lê os casos abertos e os em investigação. Se uma leitura falhar, não há lista parcial. */
+export async function loadCases(
+  baseUrl: string,
+  fetcher: typeof fetch = fetch,
+): Promise<CasesResult> {
+  const [open, investigating] = await Promise.all([
+    readCases(`${baseUrl}/cases`, fetcher),
+    readCases(`${baseUrl}/cases?status=investigating`, fetcher),
+  ]);
+  if (!open.ok) return open;
+  if (!investigating.ok) return investigating;
+  // Um caso que muda de estado entre as duas leituras pode vir nas duas.
+  const byId = new Map(
+    [...open.data.cases, ...investigating.data.cases].map((item) => [item.id, item]),
+  );
+  return { ok: true, data: { ...open.data, cases: [...byId.values()].sort(byPriority) } };
 }
 
 type Fields = Record<string, unknown>;
@@ -115,6 +153,7 @@ function isCasesResponse(body: unknown): body is CasesResponse {
       (entry) =>
         Number.isSafeInteger(entry.id) &&
         [entry.rule, entry.paymentId, entry.orderId].every(isText) &&
+        (entry.status === 'open' || entry.status === 'investigating') &&
         (entry.priority === 'critical' || entry.priority === 'high') &&
         isMoney(entry.exposedCents, entry.currency) &&
         isDate(entry.occurredAt) &&
