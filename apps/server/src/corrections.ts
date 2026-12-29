@@ -1,0 +1,299 @@
+import type { Pool, PoolClient } from 'pg';
+import { fetchPayment, type MercadoPagoConfig } from './adapters/mercado-pago.ts';
+import {
+  fetchOrder,
+  isSimulator,
+  markOrderPaid,
+  type WooCommerceConfig,
+  WriteRejectedError,
+} from './adapters/woocommerce.ts';
+import { checkCorrection } from './domain/correction.ts';
+import { SETTLED } from './domain/paid-without-settlement.ts';
+import type { Order, Payment } from './domain/types.ts';
+
+// Estados, travas e falhas: docs/correcao-no-simulador.md.
+
+export type CorrectionConfig = {
+  woocommerce: WooCommerceConfig;
+  mercadoPago: MercadoPagoConfig;
+  writeTimeoutMs?: number;
+};
+
+export type CorrectionRequest = { caseId: number; idempotencyKey: string; approvedBy: string };
+
+export type CorrectionStatus =
+  'pending' | 'uncertain' | 'applied' | 'already_settled' | 'refused' | 'failed';
+
+export type CorrectionRecord = {
+  id: number;
+  caseId: number;
+  orderId: string | null;
+  idempotencyKey: string;
+  approvedBy: string;
+  operation: string;
+  status: CorrectionStatus;
+  reason: string | null;
+  before: { order: Order; payment: Payment } | null;
+  after: { order: Order } | null;
+  requestedAt: Date;
+  finishedAt: Date | null;
+};
+
+const OPERATION = 'mark_order_paid';
+
+const COLUMNS = `id, case_id AS "caseId", order_external_id AS "orderId",
+  idempotency_key AS "idempotencyKey", approved_by AS "approvedBy", operation, status, reason,
+  before, after, requested_at AS "requestedAt", finished_at AS "finishedAt"`;
+
+const UNFINISHED = new Set<CorrectionStatus>(['pending', 'uncertain']);
+
+/**
+ * Dá baixa no pedido de um caso, no máximo uma vez por chave. Não altera o caso: quem o resolve é
+ * a coleta seguinte.
+ */
+export async function requestCorrection(
+  pool: Pool,
+  config: CorrectionConfig | null,
+  request: CorrectionRequest,
+): Promise<CorrectionRecord> {
+  const client = await pool.connect();
+  let lock: string | undefined;
+  try {
+    let existing = await findByKey(client, request.idempotencyKey);
+    if (existing && existing.caseId !== request.caseId) {
+      return await refuseNew(client, request, null, 'idempotency_key_reused');
+    }
+    if (existing && !UNFINISHED.has(existing.status)) return existing;
+
+    const orderId = existing?.orderId ?? (await findCase(client, request.caseId))?.orderId;
+    if (!orderId) return await refuseNew(client, request, null, 'case_not_found');
+
+    // Trava de sessão: cai junto com a conexão se o processo morrer.
+    const name = `revenueguard:correction:${orderId}`;
+    const { rows } = await client.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock(hashtext($1)) AS locked',
+      [name],
+    );
+    if (!rows[0]?.locked) {
+      return (
+        (await findByKey(client, request.idempotencyKey)) ??
+        (await refuseNew(client, request, orderId, 'correction_in_progress'))
+      );
+    }
+    lock = name;
+
+    const blocked = await targetProblem(config);
+    existing = await findByKey(client, request.idempotencyKey);
+    if (existing && existing.caseId !== request.caseId) {
+      return await refuseNew(client, request, null, 'idempotency_key_reused');
+    }
+    if (blocked || !config) {
+      const reason = blocked ?? 'corrections_disabled';
+      return existing ?? (await refuseNew(client, request, orderId, reason));
+    }
+
+    // Antes de qualquer nova escrita, conclui por leitura o que ficou em aberto neste pedido.
+    await settleUnfinished(client, config, orderId);
+    existing = await findByKey(client, request.idempotencyKey);
+    if (existing) return existing;
+
+    return await attempt(client, config, request, orderId);
+  } finally {
+    // Se a liberação falhar, a conexão é descartada para a trava não voltar ao pool.
+    let broken = false;
+    if (lock) {
+      await client
+        .query('SELECT pg_advisory_unlock(hashtext($1))', [lock])
+        .catch(() => (broken = true));
+    }
+    client.release(broken);
+  }
+}
+
+async function attempt(
+  client: PoolClient,
+  config: CorrectionConfig,
+  request: CorrectionRequest,
+  orderId: string,
+): Promise<CorrectionRecord> {
+  const { rows } = await client.query<CorrectionRecord>(
+    `INSERT INTO resolution_audit
+       (case_id, order_external_id, idempotency_key, approved_by, operation, status)
+     VALUES ($1, $2, $3, $4, $5, 'pending') ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
+    [request.caseId, orderId, request.idempotencyKey, request.approvedBy, OPERATION],
+  );
+  const claimed = rows[0];
+  if (!claimed) {
+    const sameKey = await findByKey(client, request.idempotencyKey);
+    if (sameKey && sameKey.caseId === request.caseId) return sameKey;
+    if (sameKey) return await refuseNew(client, request, orderId, 'idempotency_key_reused');
+    // O índice barrou o caso: ou já houve baixa, ou a anterior segue sem confirmação.
+    const { rowCount } = await client.query(
+      "SELECT 1 FROM resolution_audit WHERE case_id = $1 AND status = 'applied'",
+      [request.caseId],
+    );
+    const reason = rowCount ? 'already_corrected' : 'previous_outcome_unknown';
+    return await refuseNew(client, request, orderId, reason);
+  }
+  const { id } = claimed;
+
+  const item = await findCase(client, request.caseId);
+  if (!item || (item.status !== 'open' && item.status !== 'investigating')) {
+    return await save(client, id, 'refused', 'case_not_open');
+  }
+
+  let before: { order: Order; payment: Payment };
+  try {
+    const payment = await fetchPayment(config.mercadoPago, item.paymentId);
+    const order = await fetchOrder(config.woocommerce, item.orderId);
+    before = { order, payment };
+  } catch {
+    return await save(client, id, 'failed', 'source_unavailable');
+  }
+
+  const check = checkCorrection(item, before.payment, before.order);
+  if (check.kind === 'refuse') return await save(client, id, 'refused', check.reason, { before });
+  if (check.kind === 'already_settled') {
+    return await save(client, id, 'already_settled', null, {
+      before,
+      after: { order: before.order },
+    });
+  }
+
+  // `before` gravado antes de escrever: sem ele, é certo que nada saiu.
+  await save(client, id, 'pending', null, { before });
+
+  let rejected = false;
+  try {
+    const order = await markOrderPaid(
+      config.woocommerce,
+      item.orderId,
+      item.paymentId,
+      config.writeTimeoutMs,
+    );
+    if (SETTLED.has(order.status)) {
+      return await save(client, id, 'applied', null, { after: { order } });
+    }
+  } catch (error) {
+    rejected = error instanceof WriteRejectedError;
+  }
+
+  // Resultado não confirmado pela escrita: registra a dúvida e consulta o pedido.
+  const uncertain = await save(client, id, 'uncertain', 'write_unconfirmed');
+  const order = await fetchOrder(config.woocommerce, item.orderId).catch(() => undefined);
+  if (!order) return uncertain;
+  if (SETTLED.has(order.status)) {
+    return await save(client, id, 'applied', 'confirmed_by_read', { after: { order } });
+  }
+  if (rejected) return await save(client, id, 'failed', 'write_rejected', { after: { order } });
+  // A escrita ainda pode estar a caminho; a próxima solicitação relê antes de concluir.
+  return uncertain;
+}
+
+/**
+ * Só chame com a trava do pedido: assim, um `pending` é de um processo que parou no meio. Se a
+ * leitura falhar, a linha continua em aberto e o índice impede nova escrita no caso.
+ */
+async function settleUnfinished(client: PoolClient, config: CorrectionConfig, orderId: string) {
+  const { rows } = await client.query<CorrectionRecord>(
+    `SELECT ${COLUMNS} FROM resolution_audit
+     WHERE order_external_id = $1 AND status IN ('pending', 'uncertain') ORDER BY id`,
+    [orderId],
+  );
+  for (const row of rows) {
+    if (!row.before) {
+      await save(client, row.id, 'failed', 'interrupted_before_write');
+      continue;
+    }
+    const order = await fetchOrder(config.woocommerce, orderId).catch(() => undefined);
+    if (!order) continue;
+    if (SETTLED.has(order.status)) {
+      await save(client, row.id, 'applied', 'confirmed_by_read', { after: { order } });
+    } else {
+      await save(client, row.id, 'failed', 'not_applied', { after: { order } });
+    }
+  }
+}
+
+/** Todas as travas precisam passar. Devolve o motivo da recusa. */
+async function targetProblem(config: CorrectionConfig | null) {
+  if (!config) return 'corrections_disabled';
+  const url = URL.parse(config.woocommerce.url);
+  const local = url !== null && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  return local && (await isSimulator(config.woocommerce)) ? null : 'target_not_simulator';
+}
+
+async function findCase(client: PoolClient, id: number) {
+  const { rows } = await client.query<{
+    status: string;
+    paymentId: string;
+    orderId: string;
+    exposedCents: number;
+    currency: string;
+  }>(
+    `SELECT status, payment_external_id AS "paymentId", order_external_id AS "orderId",
+       exposed_cents AS "exposedCents", currency
+     FROM reconciliation_cases WHERE id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
+async function findByKey(client: PoolClient, key: string) {
+  const { rows } = await client.query<CorrectionRecord>(
+    `SELECT ${COLUMNS} FROM resolution_audit
+     WHERE idempotency_key = $1
+       AND (reason IS NULL OR reason NOT IN ('idempotency_key_reused', 'correction_in_progress'))`,
+    [key],
+  );
+  return rows[0];
+}
+
+/** Registra a recusa de uma solicitação que não chegou a reservar a chave. */
+async function refuseNew(
+  client: PoolClient,
+  request: CorrectionRequest,
+  orderId: string | null,
+  reason: string,
+): Promise<CorrectionRecord> {
+  const { rows } = await client.query<CorrectionRecord>(
+    `INSERT INTO resolution_audit (case_id, order_external_id, idempotency_key, approved_by,
+       operation, status, reason, finished_at)
+     VALUES ($1, $2, $3, $4, $5, 'refused', $6, now())
+     ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
+    [request.caseId, orderId, request.idempotencyKey, request.approvedBy, OPERATION, reason],
+  );
+  if (rows[0]) return rows[0];
+  // Outra solicitação registrou a mesma chave agora há pouco.
+  const winner = await findByKey(client, request.idempotencyKey);
+  if (!winner) throw new Error('Auditoria: recusa não registrada');
+  if (winner.caseId === request.caseId) return winner;
+  return await refuseNew(client, request, orderId, 'idempotency_key_reused');
+}
+
+async function save(
+  client: PoolClient,
+  id: number,
+  status: CorrectionStatus,
+  reason: string | null,
+  {
+    before,
+    after,
+  }: { before?: CorrectionRecord['before']; after?: CorrectionRecord['after'] } = {},
+): Promise<CorrectionRecord> {
+  const { rows } = await client.query<CorrectionRecord>(
+    `UPDATE resolution_audit SET status = $2, reason = $3,
+       before = coalesce($4, before), after = coalesce($5, after),
+       finished_at = CASE WHEN $2 IN ('pending', 'uncertain') THEN NULL ELSE now() END
+     WHERE id = $1 AND status IN ('pending', 'uncertain') RETURNING ${COLUMNS}`,
+    [
+      id,
+      status,
+      reason,
+      before ? JSON.stringify(before) : null,
+      after ? JSON.stringify(after) : null,
+    ],
+  );
+  if (!rows[0]) throw new Error(`Auditoria: tentativa ${id} já estava concluída`);
+  return rows[0];
+}

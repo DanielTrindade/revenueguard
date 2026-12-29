@@ -46,6 +46,12 @@ export async function fetchPayments(config: MercadoPagoConfig, since: Date): Pro
   }
 }
 
+export async function fetchPayment(config: MercadoPagoConfig, id: string): Promise<Payment> {
+  const url = new URL(`/v1/payments/${encodeURIComponent(id)}`, config.url);
+  const raw = (await getJson(url, `Bearer ${config.accessToken}`)) as RawPayment;
+  return toPayment(raw, config.referencePrefix);
+}
+
 /** Descarta o restante do payload, que inclui dados pessoais do pagador. */
 function toPayment(raw: RawPayment, prefix: string): Payment {
   return {

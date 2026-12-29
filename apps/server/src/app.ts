@@ -1,10 +1,68 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { type CorrectionConfig, type CorrectionRecord, requestCorrection } from './corrections.ts';
 
 const STATUSES = ['open', 'investigating', 'resolved', 'false_positive'];
 
-export function buildApi(pool: Pool): FastifyInstance {
+/** Sem login, o `Host` impede que um domínio apontado para 127.0.0.1 alcance a API. */
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+export function buildApi(
+  pool: Pool,
+  { corrections = null }: { corrections?: CorrectionConfig | null } = {},
+): FastifyInstance {
   const app = Fastify();
+  // `text/plain` pode ser enviado por outro site sem preflight.
+  app.removeContentTypeParser('text/plain');
+
+  app.addHook('onRequest', async (request, reply) => {
+    const host = request.headers.host?.replace(/:\d+$/, '').toLowerCase();
+    if (!host || !LOCAL_HOSTS.has(host)) {
+      return reply.code(403).send({ error: 'host_not_allowed' });
+    }
+  });
+
+  app.post(
+    '/cases/:id/corrections',
+    {
+      // Sem CORS: navegadores mandam `Origin` em todo POST, e o painel chama pelo servidor.
+      onRequest: async (request, reply) => {
+        if (request.headers.origin !== undefined) {
+          return reply.code(403).send({ error: 'browser_not_allowed' });
+        }
+        const type = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
+        if (type !== 'application/json') {
+          return reply.code(415).send({ error: 'json_required' });
+        }
+      },
+      schema: {
+        params: {
+          type: 'object',
+          properties: { id: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER } },
+        },
+        headers: {
+          type: 'object',
+          required: ['idempotency-key'],
+          properties: {
+            'idempotency-key': { type: 'string', pattern: '^[A-Za-z0-9_.:-]{8,200}$' },
+          },
+        },
+        body: {
+          type: 'object',
+          required: ['approvedBy'],
+          properties: { approvedBy: { type: 'string', maxLength: 100, pattern: '\\S' } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const correction = await requestCorrection(pool, corrections, {
+        caseId: (request.params as { id: number }).id,
+        idempotencyKey: request.headers['idempotency-key'] as string,
+        approvedBy: (request.body as { approvedBy: string }).approvedBy.trim(),
+      });
+      return reply.code(statusCode(correction)).send({ correction });
+    },
+  );
 
   app.get('/health', async () => {
     await pool.query('SELECT 1');
@@ -48,4 +106,14 @@ export function buildApi(pool: Pool): FastifyInstance {
   );
 
   return app;
+}
+
+function statusCode({ status, reason }: CorrectionRecord): number {
+  if (status === 'applied' || status === 'already_settled') return 200;
+  if (status === 'pending' || status === 'uncertain') return 202;
+  if (status === 'failed') return 502;
+  if (reason === 'case_not_found') return 404;
+  if (reason === 'corrections_disabled' || reason === 'target_not_simulator') return 403;
+  if (reason === 'idempotency_key_reused') return 422;
+  return 409;
 }

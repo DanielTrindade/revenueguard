@@ -1,9 +1,9 @@
 import { buildApi } from './app.ts';
-import { positive, required } from './config.ts';
+import { correctionConfig, positive, required } from './config.ts';
 import { createPool } from './db/pool.ts';
 
 const pool = createPool(required('DATABASE_URL'));
-const app = buildApi(pool);
+const app = buildApi(pool, { corrections: correctionConfig() });
 app.addHook('onClose', () => pool.end());
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => app.close());
 
