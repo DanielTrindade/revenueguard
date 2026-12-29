@@ -10,10 +10,12 @@
     "node": ">=24"
   },
   "scripts": {
+    "dev": "pnpm --filter @revenueguard/web dev",
+    "build": "pnpm -r build",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:up": "docker compose up -d --wait",
