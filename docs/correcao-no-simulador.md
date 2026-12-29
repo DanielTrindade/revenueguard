@@ -78,3 +78,57 @@ Todas precisam passar; o padrão é recusar.
 - Uma tentativa `uncertain` só é concluída quando alguém repete a solicitação; o worker não a revisa.
 - O simulador guarda os pedidos em memória. Se for reiniciado depois de uma correção e antes da
   coleta, o caso segue aberto e uma nova correção é recusada como `already_corrected`.
+
+## Aprovação pelo painel
+
+O painel é o único cliente novo da API: o navegador fala com o painel, e o servidor do painel fala
+com a API. A escrita continua sendo a de `POST /cases/:id/corrections`, sem mudança.
+
+### Quem pode acionar
+
+- O painel escuta só em 127.0.0.1 e recusa qualquer pedido cujo `Host` não seja local, o que barra
+  um domínio apontado para a própria máquina (para ele, `Origin` e `Host` coincidiriam).
+- A ação exige `Origin` igual ao `Host` local e, se vier, `Sec-Fetch-Site: same-origin`.
+- Nenhuma página pode emoldurar o painel (`frame-ancestors 'none'`), para não induzir o clique.
+
+### Chave de idempotência
+
+A chave vem do estado gravado, não do navegador, e vai no formulário desenhado junto com o caso:
+
+- há tentativa em aberto (`pending` ou `uncertain`): a chave dela;
+- senão: `painel-<caso>-<id da última tentativa encerrada que consumiu chave, ou 0>`.
+
+Assim, clique duplo, recarga, voltar, outra aba e nova tentativa após resposta perdida enviam a
+mesma chave. Depois de recusa ou falha, a tela redesenhada traz outra. Uma tela antiga reenvia a
+chave antiga e só recebe o resultado já registrado.
+
+### Estados na tela
+
+| Situação                                      | Tela                                     | Ação oferecida     |
+| --------------------------------------------- | ---------------------------------------- | ------------------ |
+| Envio em curso, ou `correction_in_progress`   | em andamento                             | consultar de novo  |
+| Tentativa `pending`                           | em andamento                             | consultar de novo  |
+| `applied`, caso aberto                        | aplicada, aguardando a coleta            | nenhuma            |
+| `applied`, caso resolvido por `order_settled` | confirmada                               | nenhuma            |
+| `already_settled`                             | pedido já tinha baixa, que não é desta   | só após nova coleta |
+| `refused`                                     | recusada, com o motivo                   | nova tentativa     |
+| `failed`                                      | falhou, com o motivo                     | nova tentativa     |
+| `uncertain`, ou o painel ficou sem resposta   | resultado incerto                        | consultar de novo  |
+
+"Consultar de novo" reenvia a mesma chave, que faz no máximo uma escrita. Se a API recusa a
+solicitação antes de registrar (HTTP 4xx sem tentativa), nada foi escrito e a tela mostra falha.
+
+Não há ação quando a última verificação não reavaliou o caso, quando há reembolso parcial, quando a
+correção já foi aplicada ou quando outro caso visível do mesmo pedido tem tentativa em aberto.
+
+### Reconciliado
+
+Caso `resolved` por `order_settled` com uma tentativa `applied`: só aí a coleta confirmou a baixa
+feita pela correção. Soma por moeda, contando cada cobrança uma vez. Resolvido sem tentativa
+`applied` não é atribuído à correção.
+
+### Leitura
+
+`GET /cases` passa a trazer, por caso, o valor reembolsado do pagamento e o histórico das
+tentativas (quem, quando, resultado, status antes e depois), e o total reconciliado. Só leitura, sem
+dados de compradores.
