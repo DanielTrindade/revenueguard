@@ -7,3 +7,14 @@ export function toCents(value: string | number): number {
   if (!Number.isSafeInteger(cents)) throw new Error(`Valor monetário fora do limite: ${value}`);
   return cents;
 }
+
+/** Como `toCents`, arredondando meio centavo para cima. Só para estimativas, nunca para cobranças. */
+export function toCentsRounded(value: string): number {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(value);
+  if (!match) throw new Error(`Valor monetário inválido: ${value}`);
+  const fraction = match[2] ?? '';
+  const cents = toCents(`${match[1]}.${fraction.slice(0, 2) || '0'}`);
+  const rounded = (fraction[2] ?? '0') >= '5' ? cents + 1 : cents;
+  if (!Number.isSafeInteger(rounded)) throw new Error(`Valor monetário fora do limite: ${value}`);
+  return rounded;
+}

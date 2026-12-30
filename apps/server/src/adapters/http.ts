@@ -1,13 +1,23 @@
 const ATTEMPTS = 4;
 
+type GetOptions = {
+  baseDelayMs?: number | undefined;
+  /**
+   * Para fontes que explicam o erro no corpo: um texto marca a falha como temporária, um erro a
+   * encerra e `undefined` mantém a regra pelo status.
+   */
+  classify?: (status: number, body: unknown) => string | PermanentHttpError | undefined;
+};
+
 /** GET com timeout e nova tentativa só para falhas temporárias (rede, 429 e 5xx). */
 export async function getJson(
   url: URL,
   authorization: string,
-  { baseDelayMs = 500 }: { baseDelayMs?: number } = {},
+  { baseDelayMs = 500, classify }: GetOptions = {},
 ): Promise<unknown> {
   // A query pode ser registrada; credenciais vão só no cabeçalho.
   const label = `${url.origin}${url.pathname}`;
+  assertHeaderValue(label, authorization);
   for (let attempt = 1; ; attempt++) {
     let failure: string;
     let retryAfterMs = 0;
@@ -18,9 +28,15 @@ export async function getJson(
         signal: AbortSignal.timeout(15_000),
       });
       if (response.ok) return await response.json();
-      await response.body?.cancel();
-      failure = `HTTP ${response.status}`;
-      if (response.status !== 429 && response.status < 500) {
+      let verdict: string | PermanentHttpError | undefined;
+      if (classify) {
+        verdict = classify(response.status, await response.json().catch(() => undefined));
+      } else {
+        await response.body?.cancel();
+      }
+      if (verdict instanceof PermanentHttpError) throw verdict;
+      failure = verdict ? `HTTP ${response.status} (${verdict})` : `HTTP ${response.status}`;
+      if (!verdict && response.status !== 429 && response.status < 500) {
         throw new PermanentHttpError(`${label}: ${failure}`);
       }
       retryAfterMs = Number(response.headers.get('retry-after') ?? 0) * 1000 || 0;
@@ -30,13 +46,32 @@ export async function getJson(
       if (isRefusedRedirect(error)) {
         throw new PermanentHttpError(`${label}: redirecionamento recusado`);
       }
-      failure = error instanceof Error ? error.message : String(error);
+      failure = describe(error);
     }
     if (attempt === ATTEMPTS) throw new Error(`${label}: ${failure} após ${ATTEMPTS} tentativas`);
     const backoff = baseDelayMs * 2 ** (attempt - 1);
     await new Promise((resolve) =>
       setTimeout(resolve, Math.min(Math.max(backoff, retryAfterMs), 30_000)),
     );
+  }
+}
+
+/** O erro do `json()` cita um trecho da resposta, que pode ter dado pessoal. */
+function describe(error: unknown): string {
+  if (error instanceof SyntaxError) return 'resposta não é JSON válido';
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Recusa antes do `fetch`: o erro dele para um cabeçalho inválido repete o valor inteiro, com a
+ * credencial, e iria parar no log.
+ */
+function assertHeaderValue(label: string, authorization: string): void {
+  try {
+    new Headers({ authorization });
+  } catch {
+    // Sem `cause`: a mensagem original é a que não pode vazar.
+    throw new PermanentHttpError(`${label}: credencial com caracteres inválidos no cabeçalho`);
   }
 }
 

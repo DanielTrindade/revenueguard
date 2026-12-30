@@ -1,19 +1,25 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { OrderWithTransaction } from './adapters/woocommerce.ts';
-import type { Order, Payment } from './domain/types.ts';
+import type { CampaignSnapshot, Payment } from './domain/types.ts';
 
 export const WOOCOMMERCE = 'woocommerce';
 export const MERCADO_PAGO = 'mercado_pago';
 
 /** Registra o evento uma única vez, mesmo que a fonte o entregue várias. Diz se ele era novo. */
-async function append(client: PoolClient, source: string, record: Order | Payment) {
+async function append(
+  client: PoolClient,
+  source: string,
+  externalId: string,
+  updatedAt: Date,
+  record: object,
+) {
   const payload = JSON.stringify(record);
   const hash = createHash('sha256').update(payload).digest('hex');
   const { rowCount } = await client.query(
     `INSERT INTO source_events (source, external_id, source_updated_at, payload_hash, payload)
      VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-    [source, record.externalId, record.updatedAt, hash, payload],
+    [source, externalId, updatedAt, hash, payload],
   );
   return rowCount === 1;
 }
@@ -23,11 +29,13 @@ async function append(client: PoolClient, source: string, record: Order | Paymen
 // depende só do ledger, e pode ser reconstruído a partir dele (db/rebuild.ts).
 
 export async function ingestOrder(client: PoolClient, order: OrderWithTransaction): Promise<void> {
-  if (await append(client, WOOCOMMERCE, order)) await projectOrder(client, order, 'ingest');
+  const isNew = await append(client, WOOCOMMERCE, order.externalId, order.updatedAt, order);
+  if (isNew) await projectOrder(client, order, 'ingest');
 }
 
 export async function ingestPayment(client: PoolClient, payment: Payment): Promise<void> {
-  if (await append(client, MERCADO_PAGO, payment)) await projectPayment(client, payment, 'ingest');
+  const isNew = await append(client, MERCADO_PAGO, payment.externalId, payment.updatedAt, payment);
+  if (isNew) await projectPayment(client, payment, 'ingest');
 }
 
 /**
@@ -97,4 +105,41 @@ export async function projectPayment(
     ],
   );
   return rowCount ?? 0;
+}
+
+/**
+ * Grava um snapshot no ledger e na tabela. A plataforma não informa quando revisou os números,
+ * então o evento leva o momento da coleta. O chamador apaga antes o período recoletado.
+ */
+export async function ingestSnapshot(
+  client: PoolClient,
+  snapshot: CampaignSnapshot,
+  collectedAt: Date,
+): Promise<void> {
+  const { platform, accountId, campaignId, day, attributionWindow } = snapshot;
+  const externalId = `${accountId}:${campaignId}:${day}:${attributionWindow}`;
+  // Ao contrário de pedidos e pagamentos, a linha é gravada mesmo com o evento repetido: o
+  // período acabou de ser apagado, e ignorar a reentrega perderia os números.
+  await append(client, platform, externalId, collectedAt, snapshot);
+  await client.query(
+    `INSERT INTO campaign_snapshots (platform, account_id, campaign_id, campaign_name, day,
+       timezone, attribution_window, currency, spend_cents, conversions, conversion_value_cents,
+       simulated, collected_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      platform,
+      accountId,
+      campaignId,
+      snapshot.campaignName,
+      day,
+      snapshot.timezone,
+      attributionWindow,
+      snapshot.currency,
+      snapshot.spendCents,
+      snapshot.conversions,
+      snapshot.conversionValueCents,
+      snapshot.simulated,
+      collectedAt,
+    ],
+  );
 }

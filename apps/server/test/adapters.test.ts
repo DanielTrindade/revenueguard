@@ -37,6 +37,30 @@ test('desiste após o limite, sem expor a query no erro', async () => {
   expect(String(error)).not.toMatch(/valor|segredo/);
 });
 
+test('resposta 200 que não é JSON falha sem citar o conteúdo', async () => {
+  const fetch = vi.fn(async () => new Response('ana@exemplo.test comprou', { status: 200 }));
+  vi.stubGlobal('fetch', fetch);
+  const error = await getJson(url, 'x', { baseDelayMs: 1 }).catch((e: Error) => e);
+  expect(String(error)).toContain('resposta não é JSON válido após 4 tentativas');
+  expect(String(error)).not.toMatch(/ana@|exemplo|comprou/);
+  expect((error as Error).cause).toBeUndefined();
+});
+
+// `fetch` de verdade: é o erro dele que repetiria o valor do cabeçalho.
+test.each([
+  ['quebra de linha', '\n'],
+  ['retorno de carro', '\r'],
+  ['caractere nulo', '\0'],
+  ['caractere fora do Latin-1', '\u2014'],
+])('credencial com %s falha sem aparecer no erro', async (_name, invalid) => {
+  const error = await getJson(url, `Bearer FICTICIO${invalid}SEGREDO`, { baseDelayMs: 1 }).catch(
+    (e: Error) => e,
+  );
+  expect(String(error)).toContain('credencial com caracteres inválidos');
+  expect(String(error)).not.toMatch(/FICTICIO|SEGREDO|Bearer|8212/);
+  expect((error as Error).cause).toBeUndefined();
+});
+
 // Servidores de verdade: a recusa depende de como o `fetch` do Node relata o redirecionamento.
 test.each([301, 302, 307])('não segue nem repete um redirecionamento %i', async (status) => {
   const received: string[] = [];
