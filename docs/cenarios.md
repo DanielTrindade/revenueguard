@@ -13,7 +13,7 @@ Os dados estão em [`apps/server/test/scenarios.ts`](../apps/server/test/scenari
 
 O simulador serve todos os cenários juntos e o ciclo real (coleta, ledger, regra e banco) roda três vezes, nos minutos 0, 10 e 20, com tolerância de 5 minutos. Antes de cada rodada o cursor é apagado, então tudo é reentregue.
 
-Cada **cobrança** (pagamento) recebe um rótulo sobre o que aconteceu no negócio, escolhido sem olhar a resposta da regra:
+Cada **cobrança** (pagamento) recebe um rótulo sobre o que aconteceu no negócio, definido pelos fatos do cenário, e não pela resposta da regra. Como quem os escreveu conhecia a regra, não é uma avaliação independente:
 
 - **divergência:** houve dinheiro confirmado sem baixa além da tolerância. Continua sendo divergência se a baixa ou o reembolso vierem depois.
 - **sem problema:** não houve; um alerta seria falso.
@@ -27,7 +27,7 @@ São 30 cenários e 33 cobranças: 15 divergências, 12 sem problema e 6 ambígu
 
 | Métrica   | Conta                                                       | Resultado   |
 | --------- | ----------------------------------------------------------- | ----------- |
-| Precisão  | alertas em divergências ÷ alertas em cobranças não ambíguas | 13/13       |
+| Precisão  | alertas em divergências ÷ alertas em cobranças não ambíguas | 13/14 (93%) |
 | Cobertura | divergências com alerta ÷ todas as divergências conhecidas  | 13/15 (87%) |
 | Ambíguos  | alertas em cobranças ambíguas, fora das duas contas acima   | 0/6         |
 
@@ -36,6 +36,8 @@ Repetir o ciclo sobre os mesmos dados não cria nem altera evento, pedido, pagam
 ## O que a regra deixa passar
 
 **Pedido pago em duas partes** (as duas divergências sem alerta). Duas cobranças aprovadas, de R$ 120,00 e R$ 100,00, para um pedido pendente de R$ 220,00. A regra compara cada pagamento sozinho com o total e devolve `inconclusive` (`amount_mismatch`) para as duas. O dinheiro está confirmado e ninguém é alertado; o par aparece apenas entre os inconclusivos da última verificação. Que lojas deste perfil recebam um pedido em duas cobranças é hipótese a confirmar.
+
+**Cancelamento depois da baixa** (o único alerta falso). O pedido recebe a baixa (`processing`) e a loja o cancela depois, com o pagamento ainda aprovado. A regra olha só o status atual e abre um caso **crítico** de pago sem baixa, embora a baixa tenha acontecido. O valor entra no valor sob investigação. Pela leitura do código, a correção também não barra esse caso: aprovar a baixa no simulador reativaria um pedido cancelado. Pode haver um reembolso pendente, mas isso é outro problema, que esta regra não nomeia.
 
 ## Observação sobre cobrança em duplicidade
 
@@ -58,7 +60,7 @@ Com duas cobranças do valor cheio e o pedido pendente, abrem-se dois casos, e a
 | divergência  | versão antiga (pendente) do pagamento chega depois            | caso continua aberto                |
 | divergência  | duas cobranças do valor cheio e depois uma só baixa           | dois casos, ambos resolvidos        |
 | divergência  | pedido pago em duas partes que somam o total                  | **sem alerta** (`amount_mismatch`)  |
-| sem problema | pago e baixado                                                | sem caso                            |
+| sem problema | loja cancela o pedido depois da baixa                         | **caso falso, crítico**             |
 | sem problema | baixa chega dentro da tolerância                              | sem caso                            |
 | sem problema | Pix ainda não pago                                            | sem caso                            |
 | sem problema | boleto vencido e pedido cancelado                             | sem caso                            |

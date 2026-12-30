@@ -156,12 +156,13 @@ test('mede precisão e cobertura sem os ambíguos', async () => {
   };
 
   // Números publicados em `docs/cenarios.md`; mudou a regra ou o conjunto, atualize os dois.
-  expect(metrics).toEqual({ precision: [13, 13], coverage: [13, 15], ambiguous: [0, 6] });
+  expect(metrics).toEqual({ precision: [13, 14], coverage: [13, 15], ambiguous: [0, 6] });
   expect(
     labelled('divergent')
       .filter((charge) => !alerted.has(charge.paymentId))
       .map((charge) => charge.paymentId),
   ).toEqual([800_014, 800_015]);
+  expect(alerts('clean').map((charge) => charge.paymentId)).toEqual([800_016]);
 });
 
 test('soma no valor sob investigação só os casos abertos', async () => {

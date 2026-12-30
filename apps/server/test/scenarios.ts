@@ -63,6 +63,21 @@ function order(id: number, status: string, cents: number, updated = -60): SimOrd
   };
 }
 
+/** Pedido que recebeu a baixa: guarda a data e a transação, mesmo se cancelado depois. */
+function paidOrder(
+  id: number,
+  status: string,
+  cents: number,
+  paymentId: number,
+  updated = -59,
+): SimOrder {
+  return {
+    ...order(id, status, cents, updated),
+    date_paid_gmt: at(-59).slice(0, 19),
+    transaction_id: String(paymentId),
+  };
+}
+
 type PaymentOptions = {
   status?: string;
   refundedCents?: number;
@@ -264,13 +279,20 @@ export const SCENARIOS: Scenario[] = [
   },
 
   // Sem problema
-  single(
-    'pago e baixado',
-    'clean',
-    none,
-    order(2014, 'processing', 23_000),
-    payment(800_016, 2014, 23_000),
-  ),
+  {
+    // Falso positivo conhecido: a regra olha só o status atual, e `cancelled` vale como sem baixa,
+    // mesmo que o pedido já a tenha recebido.
+    name: 'loja cancela o pedido depois da baixa',
+    rounds: [
+      {
+        orders: [paidOrder(2014, 'processing', 23_000, 800_016)],
+        payments: [payment(800_016, 2014, 23_000)],
+      },
+      { orders: [paidOrder(2014, 'cancelled', 23_000, 800_016, 9)] },
+      {},
+    ],
+    charges: [{ paymentId: 800_016, label: 'clean', expected: open(23_000, 'critical') }],
+  },
   {
     name: 'baixa chega dentro da tolerância',
     rounds: [
@@ -358,11 +380,12 @@ export const SCENARIOS: Scenario[] = [
           payment(800_027, 2024, 33_000, {
             status: 'refunded',
             refundedCents: 33_000,
+            approved: -32,
             updated: -30,
           }),
         ],
       },
-      { payments: [payment(800_027, 2024, 33_000)] },
+      { payments: [payment(800_027, 2024, 33_000, { approved: -32 })] },
       {},
     ],
     charges: [{ paymentId: 800_027, label: 'clean', expected: none }],
