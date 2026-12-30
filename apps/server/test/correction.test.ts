@@ -20,6 +20,7 @@ const order: Order = {
   status: 'pending',
   currency: 'BRL',
   totalCents: 5000,
+  transactionId: '',
   updatedAt: at,
 };
 
@@ -47,4 +48,14 @@ test.each([
   expect(
     checkCorrection(item, { ...payment, ...paymentChange }, { ...order, ...orderChange }),
   ).toEqual({ kind: 'refuse', reason });
+});
+
+test.each([
+  ['1', 'cancelled_after_settlement'],
+  ['2', 'cancelled_with_transaction'],
+])('não reativa o pedido cancelado que registra a transação %s', (transactionId, reason) => {
+  expect(checkCorrection(item, payment, { ...order, status: 'cancelled', transactionId })).toEqual({
+    kind: 'refuse',
+    reason,
+  });
 });

@@ -3,6 +3,7 @@ import Fastify from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
 import { getJson } from '../src/adapters/http.ts';
 import { orderIdFrom } from '../src/adapters/mercado-pago.ts';
+import { fetchOrder } from '../src/adapters/woocommerce.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -90,4 +91,22 @@ test.each([
   [null, null],
 ])('referência %s aponta para o pedido %s', (reference, expected) => {
   expect(orderIdFrom(reference, 'WC-')).toBe(expected);
+});
+
+test('o pedido normalizado mantém a ordem das chaves, que entra no hash do ledger', async () => {
+  respondWith(
+    Response.json({
+      id: 1018,
+      status: 'processing',
+      currency: 'BRL',
+      total: '389.90',
+      date_modified_gmt: '2026-12-29T12:00:00',
+      transaction_id: '900018',
+    }),
+  );
+  const config = { url: 'http://loja.test', consumerKey: 'ck', consumerSecret: 'cs' };
+  expect(JSON.stringify(await fetchOrder(config, '1018'))).toBe(
+    '{"externalId":"1018","status":"processing","currency":"BRL","totalCents":38990,' +
+      '"updatedAt":"2026-12-29T12:00:00.000Z","transactionId":"900018"}',
+  );
 });

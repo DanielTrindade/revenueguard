@@ -3,6 +3,8 @@ export type Order = {
   status: string;
   currency: string;
   totalCents: number;
+  /** A transação gravada na baixa; vazia se a loja não registrou nenhuma. */
+  transactionId: string;
   updatedAt: Date;
 };
 

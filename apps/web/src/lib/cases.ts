@@ -41,6 +41,8 @@ export type ExceptionCase = {
   currency: string;
   /** Reembolso do pagamento na última coleta. */
   refundedCents: number;
+  /** Transação registrada no pedido na última coleta; vazia se não houver. */
+  orderTransactionId: string;
   evidence: CaseEvidence;
   /** Aprovação do pagamento no PSP ou, sem essa data, sua última atualização. Em UTC. */
   occurredAt: string;
@@ -230,6 +232,7 @@ function isCasesResponse(body: unknown): body is CasesResponse {
         (entry.priority === 'critical' || entry.priority === 'high') &&
         isMoney(entry.exposedCents, entry.currency) &&
         isMoney(entry.refundedCents, entry.currency) &&
+        typeof entry.orderTransactionId === 'string' &&
         isDateOrNull(entry.resolvedAt) &&
         isTextOrNull(entry.resolution) &&
         (entry.reconciledCents === null || isMoney(entry.reconciledCents, entry.currency)) &&

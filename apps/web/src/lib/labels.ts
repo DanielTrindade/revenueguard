@@ -70,6 +70,10 @@ export const CORRECTION_REASON: Record<string, string> = {
   amount_mismatch: 'O valor ou a moeda não confere mais com o caso.',
   case_not_found: 'O caso não existe.',
   case_not_open: 'O caso não está mais aberto nem em investigação.',
+  cancelled_after_settlement:
+    'O pedido já tinha recebido a baixa deste pagamento e foi cancelado depois.',
+  cancelled_with_transaction:
+    'O pedido está cancelado e registra a transação de outra cobrança; não é seguro reativá-lo.',
   confirmed_by_read: 'A baixa foi confirmada relendo o pedido.',
   correction_in_progress: 'Havia outra solicitação em andamento para este pedido.',
   corrections_disabled: 'As correções estão desligadas no servidor.',
@@ -100,6 +104,8 @@ export const BLOCK_LABEL: Record<BlockReason, string> = {
     'A evidência está desatualizada: a última verificação não conseguiu reavaliar este caso.',
   partial_refund:
     'O pagamento tem reembolso parcial, e a baixa pelo valor do pedido não se aplica.',
+  cancelled_with_transaction:
+    'O pedido foi cancelado e a loja registra nele outra cobrança. Não há baixa a propor; confira se cabe reembolso deste pagamento.',
   order_has_unfinished:
     'Outro caso deste pedido tem uma tentativa sem resultado confirmado. Consulte-a primeiro.',
 };
@@ -151,6 +157,11 @@ export const ATTRIBUTION: Record<Attribution, { label: string; description: stri
     label: 'Resolvido por outro caminho',
     description:
       'O pedido teve baixa sem uma correção aplicada registrada; não conta como reconciliado.',
+  },
+  cancelled_after_settlement: {
+    label: 'Cancelado após a baixa',
+    description:
+      'O pedido recebeu a baixa deste pagamento e foi cancelado depois; não conta como reconciliado. Confira se cabe reembolso.',
   },
   payment_not_effective: {
     label: 'Encerrado sem baixa',
