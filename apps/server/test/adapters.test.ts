@@ -37,6 +37,15 @@ test('desiste após o limite, sem expor a query no erro', async () => {
   expect(String(error)).not.toMatch(/valor|segredo/);
 });
 
+test('resposta 200 que não é JSON falha sem citar o conteúdo', async () => {
+  const fetch = vi.fn(async () => new Response('ana@exemplo.test comprou', { status: 200 }));
+  vi.stubGlobal('fetch', fetch);
+  const error = await getJson(url, 'x', { baseDelayMs: 1 }).catch((e: Error) => e);
+  expect(String(error)).toContain('resposta não é JSON válido após 4 tentativas');
+  expect(String(error)).not.toMatch(/ana@|exemplo|comprou/);
+  expect((error as Error).cause).toBeUndefined();
+});
+
 // `fetch` de verdade: é o erro dele que repetiria o valor do cabeçalho.
 test.each([
   ['quebra de linha', '\n'],

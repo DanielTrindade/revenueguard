@@ -46,7 +46,7 @@ export async function getJson(
       if (isRefusedRedirect(error)) {
         throw new PermanentHttpError(`${label}: redirecionamento recusado`);
       }
-      failure = error instanceof Error ? error.message : String(error);
+      failure = describe(error);
     }
     if (attempt === ATTEMPTS) throw new Error(`${label}: ${failure} após ${ATTEMPTS} tentativas`);
     const backoff = baseDelayMs * 2 ** (attempt - 1);
@@ -54,6 +54,12 @@ export async function getJson(
       setTimeout(resolve, Math.min(Math.max(backoff, retryAfterMs), 30_000)),
     );
   }
+}
+
+/** O erro do `json()` cita um trecho da resposta, que pode ter dado pessoal. */
+function describe(error: unknown): string {
+  if (error instanceof SyntaxError) return 'resposta não é JSON válido';
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
