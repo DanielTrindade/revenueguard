@@ -53,8 +53,11 @@ durante chamadas HTTP.
 7. Grava `before` e `settle_after` (antes de escrever).
 8. Identifica o simulador de novo. Falhou: `refused` (`target_not_simulator`), nada é escrito.
    Passou: uma única escrita, sem nova tentativa e sem seguir redirecionamento.
-9. Sucesso com a transação deste pagamento: `applied` com `after`. Qualquer outra resposta: `uncertain`, relê o pedido e, se houver
-   baixa, `applied`; se a loja rejeitou (4xx) e não há baixa, `failed`; senão continua `uncertain`.
+9. Sucesso com a transação deste pagamento: `applied` com `after`. Recusa explícita (4xx, ou
+   resposta com o pedido ainda cancelado): relê só para registrar e termina `write_rejected`, como
+   `already_settled` se a loja deu baixa por conta própria e `failed` nos demais casos. Nunca
+   `applied`. Sem resposta confiável: `uncertain`, relê o pedido e, se houver baixa, `applied`; senão
+   continua `uncertain`.
 
 O caso não muda aqui. Quem o resolve é o ciclo seguinte, ao coletar o pedido com baixa.
 
@@ -90,8 +93,25 @@ recebeu ainda pode ser gravado, e repetir a chave só lê.
 - Uma escrita que chegue depois de `settle_after`, já dada como `not_applied`, não é registrada. Uma
   nova escrita não repete o efeito, porque `set_paid` não age em pedido já baixado.
 - Caso com reembolso parcial não pode ser corrigido (`payment_refunded`).
-- Se a loja der baixa e cancelar entre a leitura e a escrita, o `set_paid` reativa o pedido: a
-  escrita não é condicional ao estado lido.
+- A escrita não é condicional ao estado lido. Se a loja der baixa e cancelar entre a leitura e a
+  escrita, quem impede a reativação é o simulador, que ignora `set_paid` em pedido cancelado com
+  transação.
+- Com a resposta perdida nessa mesma corrida, um pedido cancelado com a transação deste pagamento é
+  lido como `applied`: a releitura não distingue a baixa desta escrita da que a loja fez.
+
+### Num WooCommerce real
+
+Leitura do código do `trunk` do WooCommerce (controlador REST de pedidos), sem teste em loja:
+
+- `set_paid` só age se `needs_payment()`, que por padrão vale para `pending` e `failed` e pode ser
+  alterado por plugin. Pedido cancelado ou em espera não mudaria de status, ao contrário do
+  simulador, e a correção dele não funcionaria.
+- `transaction_id` é gravado mesmo quando `set_paid` não age. Um pedido cancelado e nunca pago
+  passaria a registrar a transação, e a regra o trataria como cancelado depois da baixa.
+- Não há escrita condicional ao estado lido.
+
+Ligar a correção a uma loja real exige resolver esses três pontos antes.
+
 - Uma tentativa `uncertain` só é concluída quando alguém repete a solicitação; o worker não a revisa.
 - O simulador guarda os pedidos em memória. Se for reiniciado depois de uma correção e antes da
   coleta, o caso segue aberto e uma nova correção é recusada como `already_corrected`.

@@ -190,7 +190,9 @@ async function attempt(
     return await save(client, id, 'refused', 'target_not_simulator');
   }
 
-  let rejected = false;
+  // Recusa explícita: a loja respondeu e não aplicou. Diferente da resposta perdida, é certo que a
+  // escrita não teve efeito, e uma baixa lida depois não é desta tentativa.
+  let refused = false;
   try {
     const order = await markOrderPaid(
       config.woocommerce,
@@ -198,11 +200,19 @@ async function attempt(
       item.paymentId,
       writeTimeoutMs,
     );
-    if (tookEffect(order, before.order, item.paymentId)) {
+    if (SETTLED.has(order.status)) {
       return await conclude(client, id, order, item.paymentId, null);
     }
+    // Aceitou o pedido HTTP, mas não reativou.
+    refused = order.status === 'cancelled';
   } catch (error) {
-    rejected = error instanceof WriteRejectedError;
+    refused = error instanceof WriteRejectedError;
+  }
+
+  if (refused) {
+    const order = await fetchOrder(config.woocommerce, item.orderId).catch(() => undefined);
+    const status = order && SETTLED.has(order.status) ? 'already_settled' : 'failed';
+    return await save(client, id, status, 'write_rejected', order ? { after: { order } } : {});
   }
 
   // Resultado não confirmado pela escrita: registra a dúvida e consulta o pedido.
@@ -212,7 +222,6 @@ async function attempt(
   if (tookEffect(order, before.order, item.paymentId)) {
     return await conclude(client, id, order, item.paymentId, 'confirmed_by_read');
   }
-  if (rejected) return await save(client, id, 'failed', 'write_rejected', { after: { order } });
   // A escrita ainda pode estar a caminho; a próxima solicitação relê antes de concluir.
   return uncertain;
 }

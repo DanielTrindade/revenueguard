@@ -32,6 +32,8 @@ let swapped: boolean;
 let requests: number;
 let redirectTo: string;
 let settledElsewhere: boolean;
+/** O que a loja faz sozinha entre a leitura e a escrita. */
+let beforeWrite: (() => void) | undefined;
 let writes: number;
 let readsDown: boolean;
 
@@ -58,6 +60,7 @@ beforeEach(async () => {
   writes = 0;
   requests = 0;
   settledElsewhere = false;
+  beforeWrite = undefined;
   readsDown = false;
   swapAfterRead = false;
   swapped = false;
@@ -81,6 +84,7 @@ beforeEach(async () => {
     writes++;
     // Outra origem dá a baixa entre a leitura e a escrita.
     if (settledElsewhere) settle(1018, 'outra-transacao');
+    beforeWrite?.();
     if (fault === 'rejected') return reply.code(400).send({});
     if (fault === 'redirect') return reply.redirect(redirectTo, 307);
     // O efeito acontece depois de o servidor já ter desistido de esperar.
@@ -642,6 +646,40 @@ test('transação gravada antes da escrita perdida não prova que ela teve efeit
     reason: 'not_applied',
   });
   expect(writes).toBe(1);
+});
+
+test.each([
+  ['a mesma transação', '900018'],
+  ['outra transação', '900600'],
+])('baixa e cancelamento antes do PUT, com %s: não reativa nem aplica', async (_, transaction) => {
+  beforeWrite = () => cancelPaid(1018, transaction);
+  expect(await correct(await caseOf(1018), 'chave-0001')).toMatchObject({
+    status: 'failed',
+    reason: 'write_rejected',
+    after: { order: { status: 'cancelled', transactionId: transaction } },
+  });
+  expect(order(1018)).toMatchObject({ status: 'cancelled', transaction_id: transaction });
+  expect(writes).toBe(1);
+});
+
+test('escrita rejeitada não toma para si a baixa que a loja fez', async () => {
+  fault = 'rejected';
+  beforeWrite = () => settle(1018, '900018');
+  expect(await correct(await caseOf(1018), 'chave-0001')).toMatchObject({
+    status: 'already_settled',
+    reason: 'write_rejected',
+  });
+});
+
+test('escrita rejeitada e loja ilegível na releitura: falha, sem ficar em aberto', async () => {
+  fault = 'rejected';
+  beforeWrite = () => {
+    readsDown = true;
+  };
+  expect(await correct(await caseOf(1018), 'chave-0001')).toMatchObject({
+    status: 'failed',
+    reason: 'write_rejected',
+  });
 });
 
 test('sem configuração de simulador, recusa sem tocar na loja', async () => {
