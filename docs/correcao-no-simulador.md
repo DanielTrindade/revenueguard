@@ -96,8 +96,13 @@ recebeu ainda pode ser gravado, e repetir a chave só lê.
 - A escrita não é condicional ao estado lido. Se a loja der baixa e cancelar entre a leitura e a
   escrita, quem impede a reativação é o simulador, que ignora `set_paid` em pedido cancelado com
   transação.
-- Com a resposta perdida nessa mesma corrida, um pedido cancelado com a transação deste pagamento é
-  lido como `applied`: a releitura não distingue a baixa desta escrita da que a loja fez.
+- Se a loja der baixa sozinha com a mesma transação e a resposta do PUT se perder, a releitura não
+  distingue essa baixa da desta escrita: a tentativa termina `applied` e o valor conta como
+  reconciliado pela correção. Se a loja também cancelar o pedido (a corrida acima), ele ainda é lido
+  como `applied`, mas não conta como reconciliado.
+- Uma tentativa `uncertain` só é concluída quando alguém repete a solicitação; o worker não a revisa.
+- O simulador guarda os pedidos em memória. Se for reiniciado depois de uma correção e antes da
+  coleta, o caso segue aberto e uma nova correção é recusada como `already_corrected`.
 
 ### Num WooCommerce real
 
@@ -106,15 +111,12 @@ Leitura do código do `trunk` do WooCommerce (controlador REST de pedidos), sem 
 - `set_paid` só age se `needs_payment()`, que por padrão vale para `pending` e `failed` e pode ser
   alterado por plugin. Pedido cancelado ou em espera não mudaria de status, ao contrário do
   simulador, e a correção dele não funcionaria.
-- `transaction_id` é gravado mesmo quando `set_paid` não age. Um pedido cancelado e nunca pago
-  passaria a registrar a transação, e a regra o trataria como cancelado depois da baixa.
+- `transaction_id` é gravado mesmo quando `set_paid` não age. Um pedido nunca pago, já cancelado ou
+  em espera e cancelado depois, passaria a registrar a transação, e a regra o trataria como
+  cancelado depois da baixa.
 - Não há escrita condicional ao estado lido.
 
 Ligar a correção a uma loja real exige resolver esses três pontos antes.
-
-- Uma tentativa `uncertain` só é concluída quando alguém repete a solicitação; o worker não a revisa.
-- O simulador guarda os pedidos em memória. Se for reiniciado depois de uma correção e antes da
-  coleta, o caso segue aberto e uma nova correção é recusada como `already_corrected`.
 
 ## Aprovação pelo painel
 
