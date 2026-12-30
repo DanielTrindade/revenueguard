@@ -116,9 +116,17 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-/* Foco em um aviso: o anel do Sonner quase não contrasta. */
+/*
+ * Foco nos avisos: o anel do Sonner quase não contrasta, e a lista tem altura 0, então o foco nela
+ * é desenhado em volta dos avisos, afastado para se distinguir do foco em um deles.
+ */
 [data-sonner-toast]:focus-visible {
   outline: 3px solid var(--ring);
+}
+
+[data-sonner-toaster]:focus-visible > [data-sonner-toast] {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
 }
 
 @layer base {
