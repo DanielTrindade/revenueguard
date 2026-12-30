@@ -116,6 +116,11 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Foco em um aviso: o anel do Sonner quase não contrasta. */
+[data-sonner-toast]:focus-visible {
+  outline: 3px solid var(--ring);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;
