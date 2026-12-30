@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { createPool } from '../src/db/pool.ts';
 
-// As migrações 005 e 006 aplicadas sobre um banco já povoado. Dados simulados.
+// As migrações 005 e 007 aplicadas sobre um banco já povoado. Dados simulados.
 
 const databaseUrl =
   process.env.DATABASE_URL ?? 'postgres://revenueguard:revenueguard@127.0.0.1:5432/revenueguard';
@@ -105,7 +105,7 @@ const openCase = async (status: string, transactionId: string, days: number) => 
      VALUES ('paid_without_settlement', '900018', '1018', 'critical', 38990, 'BRL', '{}', now(), now())`,
   );
   await pool.query("INSERT INTO sync_cursors (source, synced_until) VALUES ('woocommerce', now())");
-  await pool.query(await sql('006_reread_open_cancelled_cases.sql'));
+  await pool.query(await sql('007_reread_open_cancelled_cases.sql'));
   const { rows } = await pool.query('SELECT synced_until FROM sync_cursors');
   return Math.round((Date.now() - rows[0].synced_until) / DAY);
 };
