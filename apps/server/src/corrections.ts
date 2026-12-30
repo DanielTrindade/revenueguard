@@ -11,7 +11,7 @@ import {
 } from './adapters/woocommerce.ts';
 import { connectWithin, REQUEST_DB_BUDGET_MS, type Session } from './db/pool.ts';
 import { checkCorrection } from './domain/correction.ts';
-import { cancelledAfterSettlement, SETTLED } from './domain/paid-without-settlement.ts';
+import { cancelledAfterSettlement, RULE, SETTLED } from './domain/paid-without-settlement.ts';
 import type { Order, Payment } from './domain/types.ts';
 
 // Estados, travas e falhas: docs/correcao-no-simulador.md.
@@ -159,6 +159,8 @@ async function attempt(
   if (!item || (item.status !== 'open' && item.status !== 'investigating')) {
     return await save(client, id, 'refused', 'case_not_open');
   }
+  // Só o caso de pagamento sem baixa tem escrita prevista.
+  if (item.rule !== RULE) return await save(client, id, 'refused', 'rule_without_correction');
 
   let before: { order: Order; payment: Payment };
   try {
@@ -292,13 +294,14 @@ async function targetProblem(config: CorrectionConfig | null) {
 
 async function findCase(client: Session, id: number) {
   const { rows } = await client.query<{
+    rule: string;
     status: string;
     paymentId: string;
     orderId: string;
     exposedCents: number;
     currency: string;
   }>(
-    `SELECT status, payment_external_id AS "paymentId", order_external_id AS "orderId",
+    `SELECT rule, status, payment_external_id AS "paymentId", order_external_id AS "orderId",
        exposed_cents AS "exposedCents", currency
      FROM reconciliation_cases WHERE id = $1`,
     [id],

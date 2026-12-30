@@ -17,12 +17,27 @@ test('o motivo vem da regra e do status do pedido', () => {
   );
 });
 
-test.each(['no_order_reference', 'order_not_found', 'amount_mismatch', 'order_status_unknown'])(
-  'o motivo inconclusivo %s tem texto em português',
-  (reason) => {
-    expect(inconclusiveLabel(reason)).not.toBe(reason);
-  },
-);
+test('o motivo do reembolso distingue registro ausente de registro parcial', () => {
+  const refund = (refundedCents: number): ExceptionCase => {
+    const base = withOrderStatus('processing');
+    const order = { ...base.evidence.order, refundedCents };
+    return { ...base, rule: 'refund_not_reflected', evidence: { ...base.evidence, order } };
+  };
+  expect(caseReason(refund(0))).toContain('não registra reembolso no pedido (status: processando)');
+  expect(caseReason(refund(100))).toContain('só parte dele');
+});
+
+test.each([
+  'no_order_reference',
+  'order_not_found',
+  'amount_mismatch',
+  'order_status_unknown',
+  'refund_status_unclear',
+  'refund_other_charge',
+  'order_refunds_unknown',
+])('o motivo inconclusivo %s tem texto em português', (reason) => {
+  expect(inconclusiveLabel(reason)).not.toBe(reason);
+});
 
 test('valor desconhecido aparece como veio da fonte', () => {
   expect(inconclusiveLabel('novo_motivo')).toBe('novo_motivo');

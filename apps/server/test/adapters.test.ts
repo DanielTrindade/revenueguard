@@ -102,11 +102,13 @@ test('o pedido normalizado mantém a ordem das chaves, que entra no hash do ledg
       total: '389.90',
       date_modified_gmt: '2026-12-29T12:00:00',
       transaction_id: '900018',
+      refunds: [{ total: '-10.00' }, { total: '-0.50' }],
     }),
   );
   const config = { url: 'http://loja.test', consumerKey: 'ck', consumerSecret: 'cs' };
   expect(JSON.stringify(await fetchOrder(config, '1018'))).toBe(
     '{"externalId":"1018","status":"processing","currency":"BRL","totalCents":38990,' +
-      '"updatedAt":"2026-12-29T12:00:00.000Z","transactionId":"900018"}',
+      '"updatedAt":"2026-12-29T12:00:00.000Z","transactionId":"900018",' +
+      '"refundedCents":1050}',
   );
 });

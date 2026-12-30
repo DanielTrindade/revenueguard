@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { createPool } from '../src/db/pool.ts';
 
-// As migrações 005 e 007 aplicadas sobre um banco já povoado. Dados simulados.
+// As migrações 005, 007 e 008 aplicadas sobre um banco já povoado. Dados simulados.
 
 const databaseUrl =
   process.env.DATABASE_URL ?? 'postgres://revenueguard:revenueguard@127.0.0.1:5432/revenueguard';
@@ -119,4 +119,15 @@ test.each([
   ['cancelled', '900018'],
 ])('caso aberto em %s com transação "%s" não move o cursor', async (status, transactionId) => {
   expect(await openCase(status, transactionId, 50)).toBe(0);
+});
+
+test('008: relê desde o pedido mais antigo e deixa os reembolsos como não coletados', async () => {
+  await pool.query(await sql('005_order_transaction.sql'));
+  await pool.query('UPDATE orders SET source_updated_at = $1', [daysAgo(50)]);
+  await pool.query("INSERT INTO sync_cursors (source, synced_until) VALUES ('woocommerce', now())");
+  await pool.query(await sql('008_order_refunds.sql'));
+  const { rows } = await pool.query('SELECT synced_until FROM sync_cursors');
+  expect(Math.round((Date.now() - rows[0].synced_until) / DAY)).toBe(50);
+  const orders = await pool.query('SELECT refunded_cents FROM orders');
+  expect(orders.rows).toEqual([{ refunded_cents: null }]);
 });

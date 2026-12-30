@@ -15,6 +15,8 @@ export type WooOrder = {
   date_paid_gmt: string | null;
   payment_method: string;
   transaction_id: string;
+  /** Reembolsos registrados no pedido; como no WooCommerce, o total vem negativo. */
+  refunds: { id: number; reason: string; total: string }[];
 };
 
 export type MercadoPagoPayment = {
@@ -163,6 +165,10 @@ export function createDataset(now: Date = new Date()): Dataset {
       date_paid_gmt: settled ? wooDate(paidAt + MINUTE) : null,
       payment_method: boleto ? 'woo-mercado-pago-ticket' : 'woo-mercado-pago-pix',
       transaction_id: settled ? String(paymentId) : '',
+      refunds:
+        scenario === 'refunded'
+          ? [{ id: 5_000 + index, reason: '', total: `-${decimal(amountCents)}` }]
+          : [],
     });
     dataset.payments.push({
       id: paymentId,

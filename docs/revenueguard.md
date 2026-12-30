@@ -69,7 +69,7 @@ Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da rec
 
 - `source_events`: ledger que só recebe inserções, deduplicado por fonte, ID externo e conteúdo. Guarda campos normalizados, sem dados pessoais.
 
-- `orders`, `payments`: estado atual derivado do ledger, com identificadores externos, moeda, valor em centavos, data e status. Reembolsos ficam no pagamento.
+- `orders`, `payments`: estado atual derivado do ledger, com identificadores externos, moeda, valor em centavos, data e status. O valor reembolsado fica no pagamento; o pedido guarda a soma dos reembolsos que a loja registrou nele, ou nada quando não foi coletada.
 
 - `campaign_snapshots`: plataforma, conta, campanha, período, gasto e conversões reportadas; não misturar moedas nem janelas incompatíveis.
 

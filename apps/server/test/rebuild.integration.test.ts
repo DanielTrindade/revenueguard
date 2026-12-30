@@ -44,6 +44,7 @@ const order = (status: string, minute: number, transactionId = '', externalId = 
   status,
   currency: 'BRL',
   totalCents: 38_990,
+  refundedCents: 0,
   updatedAt: at(minute),
   transactionId,
 });

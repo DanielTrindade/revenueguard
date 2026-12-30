@@ -32,6 +32,7 @@ export function attemptKey(caseId: number, attempts: Attempt[]): string {
 
 export type BlockReason =
   | 'unknown_rule'
+  | 'refund_rule'
   | 'applied_waiting'
   | 'settled_waiting'
   | 'stale_evidence'
@@ -61,6 +62,10 @@ export function propose(
   if (open) return { kind: 'consult', attempt: open };
 
   const blocked = (reason: BlockReason) => ({ kind: 'blocked', reason }) as const;
+  // Antes de mandar registrar o reembolso: a evidência dele precisa estar valendo.
+  if (item.rule === 'refund_not_reflected') {
+    return blocked(staleReason ? 'stale_evidence' : 'refund_rule');
+  }
   if (item.rule !== 'paid_without_settlement') return blocked('unknown_rule');
   if (item.corrections.some(({ status }) => status === 'applied')) {
     return blocked('applied_waiting');
@@ -117,11 +122,14 @@ export type Attribution =
   | 'settled_otherwise'
   /** A loja cancelou o pedido que já tinha a baixa deste pagamento. */
   | 'cancelled_after_settlement'
-  | 'payment_not_effective';
+  | 'payment_not_effective'
+  /** Caso de reembolso: a loja passou a mostrá-lo ou deixou de contar a venda como paga. */
+  | 'refund_closed';
 
 /** O que conta como reconciliado é decidido pelo servidor, em `reconciledCents`. */
 export function attribution(item: ExceptionCase): Attribution {
   if (item.reconciledCents !== null) return 'reconciled';
+  if (item.rule === 'refund_not_reflected') return 'refund_closed';
   if (item.resolution === 'cancelled_after_settlement') return item.resolution;
   if (item.resolution !== 'order_settled') return 'payment_not_effective';
   return item.corrections.some(({ status }) => status === 'applied')

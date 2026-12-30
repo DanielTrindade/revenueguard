@@ -26,7 +26,7 @@ export function ResolvedCaseCard({ item }: { item: ExceptionCase }) {
           {/* No celular o selo longo quebra, para o valor continuar ao lado do título. */}
           <Badge
             variant={attribution(item) === 'reconciled' ? 'secondary' : 'outline'}
-            className="h-auto max-w-36 whitespace-normal text-right sm:max-w-none"
+            className="h-auto max-w-40 whitespace-normal text-right sm:max-w-none"
           >
             {label}
           </Badge>

@@ -6,6 +6,8 @@ export type Order = {
   /** A transação gravada na baixa; vazia se a loja não registrou nenhuma. */
   transactionId: string;
   updatedAt: Date;
+  /** Soma dos reembolsos registrados no pedido; `null` se a loja não os informou. */
+  refundedCents: number | null;
 };
 
 export type Payment = {

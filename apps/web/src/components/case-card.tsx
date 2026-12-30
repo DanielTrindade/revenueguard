@@ -52,6 +52,11 @@ export function CaseCard({
   newerRead: { status: string; at: string } | undefined;
 }) {
   const { payment, order } = item.evidence;
+  const amount = (label: string, cents: number | undefined) =>
+    cents === undefined ? [] : [{ label, value: formatMoney(cents, item.currency) }];
+  // No caso de reembolso, a data é a da última atualização do pagamento, não a da aprovação.
+  const dateLabel =
+    item.rule === 'refund_not_reflected' ? 'Última atualização' : 'Aprovação ou atualização';
   return (
     <Card className="wrap-anywhere">
       {/* Flexível para valor ou ID longo descerem de linha em vez de espremer o título. */}
@@ -100,7 +105,8 @@ export function CaseCard({
           {caseReason(item)}
         </p>
         <p className="text-muted-foreground">
-          Aprovação ou última atualização do pagamento {formatElapsed(item.occurredAt, now)}.
+          {item.rule === 'refund_not_reflected' ? 'Última' : 'Aprovação ou última'} atualização do
+          pagamento {formatElapsed(item.occurredAt, now)}.
         </p>
         {/* Sempre montado, para o resultado do envio não sumir quando a tela é redesenhada. */}
         <CorrectionAction
@@ -119,15 +125,20 @@ export function CaseCard({
           source={`Pagamento (Mercado Pago)${newerRead ? ', na última coleta' : ''}`}
           fields={[
             { label: 'ID externo', value: payment.id },
+            ...amount('Valor reembolsado', payment.refundedCents),
             { label: 'Status', value: paymentStatusLabel(payment.status) },
             { label: 'Método', value: methodLabel(payment.method) },
-            { label: 'Aprovação ou atualização', value: formatDateTime(item.occurredAt) },
+            { label: dateLabel, value: formatDateTime(item.occurredAt) },
+            ...(item.evidence.otherPaid ?? []).flatMap(({ id, cents }) =>
+              amount(`Saldo pago na cobrança ${id}`, cents),
+            ),
           ]}
         />
         <Evidence
           source={`Pedido (WooCommerce)${newerRead ? ', na última coleta' : ''}`}
           fields={[
             { label: 'ID externo', value: order.id },
+            ...amount('Reembolso registrado', order.refundedCents),
             { label: 'Status', value: orderStatusLabel(order.status) },
             { label: 'Atualizado em', value: formatDateTime(order.updatedAt) },
           ]}
