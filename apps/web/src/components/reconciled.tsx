@@ -12,7 +12,7 @@ export function Reconciled({ amounts }: { amounts: Amount[] }) {
       className={cn('grid gap-3', amounts.length > 1 && 'sm:grid-cols-2')}
     >
       {amounts.map(({ currency, cents }) => (
-        <Card key={currency}>
+        <Card key={currency} className="min-w-0 wrap-anywhere">
           <CardHeader>
             <CardDescription>Valor reconciliado ({currency})</CardDescription>
             <CardTitle className="text-3xl tabular-nums">{formatMoney(cents, currency)}</CardTitle>

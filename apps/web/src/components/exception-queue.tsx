@@ -6,7 +6,7 @@ import { PanelMessage } from '@/components/panel-message';
 import { StaleRunWarning } from '@/components/stale-run-warning';
 import { UnderInvestigation } from '@/components/under-investigation';
 import { type CasesResult, isRunStale, panelState, staleEvidenceReason } from '@/lib/cases';
-import { propose } from '@/lib/corrections';
+import { propose, readAfterCollection } from '@/lib/corrections';
 
 export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date }) {
   const state = panelState(result, now);
@@ -50,6 +50,7 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
                   position={index + 1}
                   now={now}
                   staleReason={staleEvidenceReason(item, lastRun)}
+                  newerRead={readAfterCollection(item, lastRun)}
                   proposal={propose(item, {
                     staleReason: staleEvidenceReason(item, lastRun),
                     lastRun,

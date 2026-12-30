@@ -94,26 +94,49 @@ export type AttemptState =
   | 'uncertain';
 
 export function attemptState(
-  { status, reason }: { status: AttemptStatus; reason: string | null },
-  item: Pick<ExceptionCase, 'status' | 'resolution'>,
+  { status }: { status: AttemptStatus },
+  item: Pick<ExceptionCase, 'status' | 'reconciledCents'>,
 ): AttemptState {
   if (status === 'pending') return 'in_progress';
-  if (status === 'refused' && reason === 'correction_in_progress') return 'in_progress';
   if (status !== 'applied') return status;
   if (item.status !== 'resolved') return 'applied_waiting';
-  return item.resolution === 'order_settled' ? 'confirmed' : 'applied_unconfirmed';
+  return item.reconciledCents === null ? 'applied_unconfirmed' : 'confirmed';
 }
 
 export type Attribution =
-  /** A coleta confirmou a baixa feita por uma correção. */
-  'reconciled' | 'settled_otherwise' | 'payment_not_effective';
+  /** A coleta confirmou a baixa feita pela correção. */
+  | 'reconciled'
+  /** Houve correção aplicada, mas a coleta não a confirma. */
+  | 'unconfirmed'
+  | 'settled_otherwise'
+  | 'payment_not_effective';
 
-/** A mesma regra do total reconciliado de GET /cases. */
+/** O que conta como reconciliado é decidido pelo servidor, em `reconciledCents`. */
 export function attribution(item: ExceptionCase): Attribution {
+  if (item.reconciledCents !== null) return 'reconciled';
   if (item.resolution !== 'order_settled') return 'payment_not_effective';
   return item.corrections.some(({ status }) => status === 'applied')
-    ? 'reconciled'
+    ? 'unconfirmed'
     : 'settled_otherwise';
+}
+
+/**
+ * Status do pedido que uma tentativa leu depois da última coleta e que difere da evidência, que
+ * então está desatualizada.
+ */
+export function readAfterCollection(
+  item: ExceptionCase,
+  lastRun: CasesResponse['lastRun'],
+): { status: string; at: string } | undefined {
+  if (!lastRun) return undefined;
+  for (const attempt of item.corrections.toReversed()) {
+    const status = attempt.orderStatusAfter ?? attempt.orderStatusBefore;
+    const at = attempt.finishedAt ?? attempt.requestedAt;
+    if (status && Date.parse(at) > Date.parse(lastRun.finishedAt)) {
+      return status === item.evidence.order.status ? undefined : { status, at };
+    }
+  }
+  return undefined;
 }
 
 export type CorrectionInput = { caseId: number; key: string; approvedBy: string };
@@ -125,6 +148,26 @@ export type Outcome =
   | { kind: 'rejected'; message: string }
   /** Sem resposta confiável: a escrita pode ter saído. */
   | { kind: 'no_response' };
+
+/**
+ * O que ainda vale mostrar do último envio. A dúvida sobre uma chave deixa de valer quando a tela
+ * passa a ter outra tentativa como atual; um resultado encerrado continua visível.
+ */
+export function visibleOutcome(
+  sent: { input: CorrectionInput; outcome?: Outcome } | undefined,
+  currentKey: string,
+): Outcome | undefined {
+  const outcome = sent?.outcome;
+  if (!sent || !outcome || sent.input.key === currentKey) return outcome;
+  return isOpenOutcome(outcome) ? undefined : outcome;
+}
+
+/** Envio sem resultado conhecido: só cabe consultar de novo. */
+export function isOpenOutcome(outcome: Outcome): boolean {
+  if (outcome.kind === 'no_response') return true;
+  if (outcome.kind === 'rejected') return false;
+  return isUnfinished(outcome) || outcome.reason === 'correction_in_progress';
+}
 
 /** Os mesmos limites da API, para recusar a entrada antes de chamar. */
 export function parseInput(input: unknown): CorrectionInput | null {

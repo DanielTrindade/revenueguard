@@ -14,6 +14,8 @@ if (!process.env.API_PORT && existsSync(rootEnv)) {
 }
 
 const nextConfig: NextConfig = {
+  // O `next dev` registraria os argumentos da ação, que levam o nome de quem aprova.
+  logging: { serverFunctions: false },
   // Nenhuma página pode emoldurar o painel e induzir o clique que aprova uma correção.
   headers: async () => [
     {

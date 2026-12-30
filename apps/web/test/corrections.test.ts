@@ -12,7 +12,9 @@ import {
   attribution,
   parseInput,
   propose,
+  readAfterCollection,
   sendCorrection,
+  visibleOutcome,
 } from '../src/lib/corrections';
 import { CORRECTION_REASON } from '../src/lib/labels';
 import { attempt, exceptionCase } from './fixtures';
@@ -103,35 +105,58 @@ describe('ação proposta', () => {
 });
 
 describe('estados e motivos', () => {
-  const open = { status: 'open', resolution: null } as const;
-  const resolved = (resolution: string) => ({ status: 'resolved', resolution }) as const;
+  const open = { status: 'open', reconciledCents: null } as const;
+  const confirmed = { status: 'resolved', reconciledCents: 100 } as const;
+  const unconfirmed = { status: 'resolved', reconciledCents: null } as const;
 
   test.each([
     ['pending', null, open, 'in_progress'],
-    ['refused', 'correction_in_progress', open, 'in_progress'],
+    ['refused', 'correction_in_progress', open, 'refused'],
     ['uncertain', 'write_unconfirmed', open, 'uncertain'],
     ['applied', null, open, 'applied_waiting'],
-    ['applied', null, resolved('order_settled'), 'confirmed'],
-    ['applied', null, resolved('payment_not_effective'), 'applied_unconfirmed'],
-    ['already_settled', null, resolved('order_settled'), 'already_settled'],
+    ['applied', null, confirmed, 'confirmed'],
+    ['applied', null, unconfirmed, 'applied_unconfirmed'],
+    ['already_settled', null, unconfirmed, 'already_settled'],
     ['refused', 'payment_refunded', open, 'refused'],
     ['failed', 'not_applied', open, 'failed'],
-  ] as const)('%s (%s) vira %s', (status, reason, item, state) => {
-    expect(attemptState({ status, reason }, item)).toBe(state);
+  ] as const)('%s (%s) vira %s', (status, _, item, state) => {
+    expect(attemptState({ status }, item)).toBe(state);
   });
 
-  test('só atribui à correção o que a coleta confirmou depois de uma baixa aplicada', () => {
-    const item = { ...exceptionCase(), ...resolved('order_settled') };
-    expect(attribution({ ...item, corrections: [attempt()] })).toBe('reconciled');
+  test('só atribui à correção o que o servidor confirmou', () => {
+    const item = { ...exceptionCase(), status: 'resolved', resolution: 'order_settled' } as const;
+    const applied = { ...item, corrections: [attempt()] };
+    expect(attribution({ ...applied, reconciledCents: 100 })).toBe('reconciled');
+    expect(attribution(applied)).toBe('unconfirmed');
     for (const status of ['already_settled', 'uncertain', 'failed'] as const) {
       expect(attribution({ ...item, corrections: [attempt({ status })] })).toBe(
         'settled_otherwise',
       );
     }
-    expect(attribution(item)).toBe('settled_otherwise');
-    expect(attribution({ ...item, resolution: 'payment_not_effective' })).toBe(
+    expect(attribution({ ...applied, resolution: 'payment_not_effective' })).toBe(
       'payment_not_effective',
     );
+  });
+
+  test('aviso de dúvida some quando outra tentativa passa a ser a atual', () => {
+    const input = { caseId: 1, key: 'painel-1-0', approvedBy: 'Ana' };
+    const open = [
+      { kind: 'no_response' },
+      { kind: 'recorded', status: 'uncertain', reason: 'write_unconfirmed' },
+    ] as const;
+    for (const outcome of open) {
+      expect(visibleOutcome({ input, outcome }, 'painel-1-0')).toEqual(outcome);
+      expect(visibleOutcome({ input, outcome }, 'painel-1-7')).toBeUndefined();
+    }
+    const refused = { kind: 'recorded', status: 'refused', reason: 'amount_mismatch' } as const;
+    expect(visibleOutcome({ input, outcome: refused }, 'painel-1-7')).toEqual(refused);
+  });
+
+  test('avisa quando uma tentativa leu o pedido depois da coleta da evidência', () => {
+    const item = { ...exceptionCase(), corrections: [attempt()] };
+    expect(readAfterCollection(item, lastRun)).toMatchObject({ status: 'processing' });
+    const later = { finishedAt: '2026-12-29T12:05:00.000Z', inconclusive: [] };
+    expect(readAfterCollection(item, later)).toBeUndefined();
   });
 
   // O servidor é a fonte dos motivos: um código novo sem tradução quebra aqui.

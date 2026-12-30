@@ -18,6 +18,7 @@ export const exceptionCase = (): ExceptionCase => ({
   occurredAt: '2026-12-29T11:03:00.000Z',
   resolvedAt: null,
   resolution: null,
+  reconciledCents: null,
   corrections: [],
 });
 

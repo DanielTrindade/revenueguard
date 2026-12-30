@@ -46,6 +46,8 @@ export type ExceptionCase = {
   occurredAt: string;
   resolvedAt: string | null;
   resolution: string | null;
+  /** Quanto a coleta confirma ter sido baixado pela correção; `null` se nada. */
+  reconciledCents: number | null;
   /** Em ordem de solicitação. */
   corrections: Attempt[];
 };
@@ -226,6 +228,7 @@ function isCasesResponse(body: unknown): body is CasesResponse {
         isMoney(entry.refundedCents, entry.currency) &&
         isDateOrNull(entry.resolvedAt) &&
         isTextOrNull(entry.resolution) &&
+        (entry.reconciledCents === null || isMoney(entry.reconciledCents, entry.currency)) &&
         isListOf(entry.corrections, isAttempt) &&
         isDate(entry.occurredAt) &&
         isEvidence(entry.evidence),

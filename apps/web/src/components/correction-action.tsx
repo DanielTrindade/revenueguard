@@ -17,25 +17,58 @@ import {
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import type { CorrectionInput, Outcome } from '@/lib/corrections';
+import {
+  type AttemptState,
+  type CorrectionInput,
+  isOpenOutcome,
+  type Outcome,
+  visibleOutcome,
+} from '@/lib/corrections';
 import { ATTEMPT_STATE_LABEL, reasonLabel } from '@/lib/labels';
 
-function summary(outcome: Outcome, resolved: boolean): string {
-  if (outcome.kind === 'no_response') return 'Resultado incerto: o painel ficou sem resposta.';
-  if (outcome.kind === 'rejected') return `Falhou, nada foi escrito. ${outcome.message}`;
+/** Resultado de um envio em selo, texto e se merece destaque. */
+function describe(outcome: Outcome, appliedState: AttemptState) {
+  if (outcome.kind === 'no_response') {
+    return {
+      alert: true,
+      state: ATTEMPT_STATE_LABEL.uncertain,
+      detail:
+        'O painel ficou sem resposta. Consulte de novo: a mesma chave é reenviada e faz no máximo uma escrita.',
+    };
+  }
+  if (outcome.kind === 'rejected') {
+    return {
+      alert: true,
+      state: ATTEMPT_STATE_LABEL.failed,
+      detail: `Nada foi escrito. ${outcome.message}`,
+    };
+  }
   const { status, reason } = outcome;
-  const state =
+  const state: AttemptState =
     status === 'applied'
-      ? ATTEMPT_STATE_LABEL[resolved ? 'confirmed' : 'applied_waiting']
+      ? appliedState
       : status === 'pending' || reason === 'correction_in_progress'
-        ? ATTEMPT_STATE_LABEL.in_progress
-        : ATTEMPT_STATE_LABEL[status];
-  return reason ? `${state}. ${reasonLabel(reason)}` : `${state}.`;
+        ? 'in_progress'
+        : status;
+  const next =
+    state === 'applied_waiting'
+      ? 'O caso sai da fila quando a coleta confirmar a baixa.'
+      : state === 'uncertain' || state === 'in_progress'
+        ? 'Consulte de novo com a mesma chave.'
+        : '';
+  return {
+    alert: state === 'refused' || state === 'failed' || state === 'uncertain',
+    state: ATTEMPT_STATE_LABEL[state],
+    detail: [reason && reasonLabel(reason), next].filter(Boolean).join(' '),
+  };
 }
 
+/** Botões com ID ou valor longo quebram a linha em vez de passar da borda. */
+const WRAPPING = 'h-auto min-h-8 max-w-full whitespace-normal py-1 wrap-anywhere';
+
 /**
- * Pede a confirmação e envia a correção pelo servidor do painel. Com `consult`, só reenvia a chave
- * de uma tentativa em aberto, que o servidor relê sem escrever de novo.
+ * Ação de um caso: pede a confirmação e envia pelo servidor do painel. Com `consult`, só reenvia a
+ * chave de uma tentativa em aberto, que o servidor relê sem escrever de novo.
  */
 export function CorrectionAction({
   caseId,
@@ -44,8 +77,10 @@ export function CorrectionAction({
   amount,
   cancelled,
   consult,
-  blocked = false,
-  resolved = false,
+  canOffer,
+  title,
+  explanation,
+  appliedState = 'applied_waiting',
 }: {
   caseId: number;
   attemptKey: string;
@@ -53,10 +88,12 @@ export function CorrectionAction({
   amount: string;
   cancelled: boolean;
   consult?: { approvedBy: string };
-  /** Sem ação a oferecer: só o resultado do que acabou de ser enviado. */
-  blocked?: boolean;
-  /** Caso já resolvido pela coleta: uma baixa aplicada está confirmada. */
-  resolved?: boolean;
+  canOffer: boolean;
+  title: string | undefined;
+  /** Por que há ou não há ação; dá lugar ao resultado do envio, para não repetir. */
+  explanation: string | undefined;
+  /** Como chamar uma baixa aplicada: depende de a coleta já a ter confirmado. */
+  appliedState?: AttemptState;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -76,38 +113,51 @@ export function CorrectionAction({
       sending.current = false;
       setSent({ input, outcome });
       // O aviso continua visível mesmo que o caso saia da lista.
-      toast(`Pedido ${orderId}: ${summary(outcome, resolved)}`);
+      const { state, detail } = describe(outcome, appliedState);
+      toast(`Pedido ${orderId}: ${state}. ${detail}`);
       status.current?.focus();
     });
   }
 
-  const outcome = sent?.outcome;
-  // A consulta pendente só vale para a chave atual; depois de encerrada, vale o que foi gravado.
+  const outcome = visibleOutcome(sent, attemptKey);
   const unanswered =
-    sent?.input.key === attemptKey &&
-    (outcome?.kind === 'no_response' ||
-      (outcome?.kind === 'recorded' && outcome.reason === 'correction_in_progress'));
+    sent?.input.key === attemptKey && outcome !== undefined && isOpenOutcome(outcome);
   const retry = consult
     ? { caseId, key: attemptKey, approvedBy: consult.approvedBy }
     : unanswered
       ? sent?.input
       : undefined;
+  const result = outcome && describe(outcome, appliedState);
+  const visible = Boolean(title || result || pending);
 
   return (
-    <div className="flex flex-col items-start gap-2">
-      <div ref={status} role="status" tabIndex={-1} className="rounded-md empty:hidden">
+    <section
+      className={visible ? 'flex flex-col items-start gap-2 rounded-lg border p-3' : 'contents'}
+    >
+      {title && (
+        <h4 className="font-medium">
+          {retry && !consult ? 'Tentativa sem resultado confirmado' : title}
+        </h4>
+      )}
+      {!pending && !result && explanation && <p>{explanation}</p>}
+      {/* Sempre no documento: recebe o foco e anuncia o resultado. */}
+      <div
+        ref={status}
+        role="status"
+        tabIndex={-1}
+        className="-mx-1 flex flex-col items-start gap-1 rounded-md px-1 py-0.5 empty:hidden"
+      >
         {pending ? (
           <p>Em andamento: aguardando a resposta…</p>
-        ) : outcome?.kind === 'no_response' ? (
-          <div className="flex flex-col items-start gap-1">
-            <AlertBadge>{ATTEMPT_STATE_LABEL.uncertain}</AlertBadge>
-            <p>
-              O painel ficou sem resposta. Consulte de novo: a mesma chave é reenviada e faz no
-              máximo uma escrita.
-            </p>
-          </div>
-        ) : outcome ? (
-          <p>{summary(outcome, resolved)}</p>
+        ) : result?.alert ? (
+          <>
+            <AlertBadge>{result.state}</AlertBadge>
+            {result.detail && <p>{result.detail}</p>}
+          </>
+        ) : result ? (
+          <p>
+            {result.state}. {result.detail}
+          </p>
         ) : null}
       </div>
 
@@ -115,17 +165,23 @@ export function CorrectionAction({
         <Button variant="outline" disabled={pending} onClick={() => send(retry)}>
           Consultar novamente
         </Button>
-      ) : blocked ? null : (
-        <AlertDialog open={open} onOpenChange={setOpen}>
-          <AlertDialogTrigger render={<Button disabled={pending} />}>
+      ) : !canOffer ? null : (
+        <AlertDialog
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next);
+            setInvalid(false);
+          }}
+        >
+          <AlertDialogTrigger render={<Button disabled={pending} className={WRAPPING} />}>
             Dar baixa no pedido {orderId}
           </AlertDialogTrigger>
           <AlertDialogContent
             finalFocus={() => (sending.current ? status.current : true)}
-            className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+            className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto wrap-anywhere"
           >
             <form
-              className="flex flex-col gap-4"
+              className="flex min-w-0 flex-col gap-4"
               noValidate
               onSubmit={(event) => {
                 event.preventDefault();
@@ -159,14 +215,17 @@ export function CorrectionAction({
                 </FieldDescription>
                 {invalid && <FieldError>Informe o nome para aprovar.</FieldError>}
               </Field>
-              <AlertDialogFooter>
+              {/* No celular, a ordem visual segue a do Tab. */}
+              <AlertDialogFooter className="flex-col">
                 <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                <Button type="submit">Aprovar baixa de {amount}</Button>
+                <Button type="submit" className={WRAPPING}>
+                  Aprovar baixa de {amount}
+                </Button>
               </AlertDialogFooter>
             </form>
           </AlertDialogContent>
         </AlertDialog>
       )}
-    </div>
+    </section>
   );
 }

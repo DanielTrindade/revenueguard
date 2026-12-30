@@ -100,6 +100,11 @@ export const ATTRIBUTION: Record<Attribution, { label: string; description: stri
     label: 'Reconciliado',
     description: 'A coleta confirmou a baixa feita pela correção aprovada.',
   },
+  unconfirmed: {
+    label: 'Sem confirmação',
+    description:
+      'A correção foi aplicada, mas a coleta não confirma a baixa dela: outra transação, nova divergência ou reembolso. Não conta como reconciliado.',
+  },
   settled_otherwise: {
     label: 'Resolvido por outro caminho',
     description:

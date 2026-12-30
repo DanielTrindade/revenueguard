@@ -1,14 +1,7 @@
 import { CorrectionAction } from '@/components/correction-action';
 import { CorrectionHistory } from '@/components/correction-history';
 import { Badge } from '@/components/ui/badge';
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { ExceptionCase } from '@/lib/cases';
 import { attemptKey, attribution, unfinishedAttempt } from '@/lib/corrections';
 import { formatDateTime, formatMoney } from '@/lib/format';
@@ -19,24 +12,29 @@ export function ResolvedCaseCard({ item }: { item: ExceptionCase }) {
   const open = unfinishedAttempt(item.corrections);
   return (
     <Card className="wrap-anywhere">
-      <CardHeader className="has-data-[slot=card-description]:grid-rows-[auto_1fr]">
-        <CardTitle>
-          <h3>Pedido {item.orderId}</h3>
-        </CardTitle>
-        <CardDescription>Pagamento {item.paymentId}</CardDescription>
-        <CardAction className="flex flex-col items-end gap-1">
+      <CardHeader className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-40 flex-1">
+          <CardTitle>
+            <h3>Pedido {item.orderId}</h3>
+          </CardTitle>
+          <CardDescription>Pagamento {item.paymentId}</CardDescription>
+        </div>
+        <div className="ml-auto flex max-w-full flex-col items-end gap-1">
           <span className="font-semibold text-lg tabular-nums">
             {formatMoney(item.exposedCents, item.currency)}
           </span>
           <Badge variant={attribution(item) === 'reconciled' ? 'secondary' : 'outline'}>
             {label}
           </Badge>
-        </CardAction>
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p>
           {item.resolvedAt && `Resolvido em ${formatDateTime(item.resolvedAt)}. `}
           {description}
+          {item.reconciledCents !== null &&
+            item.reconciledCents < item.exposedCents &&
+            ` Reconciliado ${formatMoney(item.reconciledCents, item.currency)}, descontado o reembolso.`}
         </p>
         {/* Uma tentativa em aberto pode ser encerrada mesmo com o caso já resolvido. */}
         <CorrectionAction
@@ -46,8 +44,13 @@ export function ResolvedCaseCard({ item }: { item: ExceptionCase }) {
           amount={formatMoney(item.exposedCents, item.currency)}
           cancelled={false}
           consult={open}
-          blocked
-          resolved={item.resolution === 'order_settled'}
+          canOffer={false}
+          title={open && 'Tentativa sem resultado confirmado'}
+          explanation={
+            open &&
+            'O caso já saiu da fila, mas esta tentativa segue em aberto. Consulte com a mesma chave; nenhuma nova escrita é feita.'
+          }
+          appliedState={item.reconciledCents === null ? 'applied_unconfirmed' : 'confirmed'}
         />
         <CorrectionHistory item={item} />
       </CardContent>
