@@ -849,6 +849,29 @@ test('correção aplicada com pagamento que deixou de valer não conta', async (
   expect(await reconciled()).toEqual([]);
 });
 
+test('a fila não compara centavos de moedas diferentes', async () => {
+  // Em BRL o 1018 vale 38.990 centavos; em USD o 1074 vale menos, mas vem depois pela moeda.
+  const { cases } = await list('open');
+  const [small, large] = [1074, 1018].map((id) => String(id));
+  await pool.query(
+    `UPDATE reconciliation_cases SET priority = 'high',
+       currency = CASE order_external_id WHEN $1 THEN 'BRL' ELSE 'USD' END
+     WHERE order_external_id IN ($1, $2)`,
+    [small, large],
+  );
+  const sorted: { orderId: string; priority: string; currency: string; exposedCents: number }[] = (
+    await list('open')
+  ).cases;
+  expect(sorted).toHaveLength(cases.length);
+  const firstHigh = sorted.findIndex((item) => item.priority === 'high');
+  expect(sorted.slice(firstHigh).every((item) => item.priority === 'high')).toBe(true);
+  const high = sorted.slice(firstHigh);
+  expect(high.map((item) => item.currency)).toEqual(high.map((item) => item.currency).toSorted());
+  expect(sorted.findIndex((item) => item.orderId === small)).toBeLessThan(
+    sorted.findIndex((item) => item.orderId === large),
+  );
+});
+
 test('moedas diferentes são totalizadas à parte', async () => {
   touch(1074, 1, { currency: 'USD' });
   touchPayment(900_074, 1, { currency_id: 'USD' });

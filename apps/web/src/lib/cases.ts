@@ -146,10 +146,14 @@ export async function loadResolved(
   return { ok: true, data: { ...result.data, cases } };
 }
 
-/** A mesma ordem de GET /cases, para intercalar as duas listas. */
+/**
+ * A mesma ordem de GET /cases, para intercalar as duas listas. Centavos de moedas diferentes não se
+ * comparam: o valor só ordena dentro da mesma moeda.
+ */
 function byPriority(a: ExceptionCase, b: ExceptionCase): number {
   return (
     Number(b.priority === 'critical') - Number(a.priority === 'critical') ||
+    a.currency.localeCompare(b.currency) ||
     b.exposedCents - a.exposedCents ||
     a.id - b.id
   );

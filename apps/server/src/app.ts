@@ -137,7 +137,7 @@ export function buildApi(
          FROM reconciliation_cases c JOIN payments p ON p.external_id = c.payment_external_id
          LEFT JOIN confirmed ON confirmed.id = c.id
          WHERE c.status = $2
-         ORDER BY (c.priority = 'critical') DESC, c.exposed_cents DESC, c.id`,
+         ORDER BY (c.priority = 'critical') DESC, c.currency, c.exposed_cents DESC, c.id`,
         [[...SETTLED], status],
       );
       // Cada cobrança conta uma vez, mesmo que apareça em mais de um caso.

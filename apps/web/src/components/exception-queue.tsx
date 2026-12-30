@@ -40,7 +40,8 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
         <section className="flex flex-col gap-3">
           <h2 className="font-medium text-lg">Casos pendentes ({cases.length})</h2>
           <p className="text-muted-foreground text-sm">
-            Trate na ordem da lista: pedidos cancelados primeiro, depois os de maior valor.
+            Trate na ordem da lista: pedidos cancelados primeiro, depois por moeda e, em cada uma,
+            os de maior valor.
           </p>
           <ol className="flex flex-col gap-3">
             {cases.map((item, index) => (
