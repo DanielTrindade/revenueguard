@@ -97,11 +97,18 @@ test('só recoleta depois de um dia', async () => {
   expect(await runAdsCycle(pool, config, later(24))).not.toBeNull();
 });
 
-test('recoletar os mesmos dias não duplica linhas nem eventos', async () => {
+// O período é apagado e regravado: se o evento repetido fosse ignorado, a tabela ficaria vazia.
+test('recoletar os mesmos dias regrava todas as linhas, sem duplicar eventos', async () => {
   await runAdsCycle(pool, config, now);
   const before = await totals();
+  expect(before.rows).toBe(42);
   await runAdsCycle(pool, config, later(24));
   expect(await totals()).toEqual(before);
+  const { rowCount } = await pool.query(
+    'SELECT 1 FROM campaign_snapshots WHERE collected_at = $1',
+    [later(24)],
+  );
+  expect(rowCount).toBe(42);
   expect(await events()).toBe(42);
 });
 
