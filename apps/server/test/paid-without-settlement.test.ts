@@ -23,6 +23,7 @@ const order = (changes: Partial<Order> = {}): Order => ({
   status: 'pending',
   currency: 'BRL',
   totalCents: 10_000,
+  refundedCents: 0,
   transactionId: '',
   updatedAt: minutesAgo(61),
   ...changes,

@@ -52,12 +52,12 @@ const replaces = (table: 'orders' | 'payments', mode: Mode) =>
 export async function projectOrder(client: PoolClient, order: Order, mode: Mode): Promise<number> {
   const { rowCount } = await client.query(
     `INSERT INTO orders (external_id, status, currency, total_cents, source_updated_at,
-       transaction_id)
-     VALUES ($1, $2, $3, $4, $5, $6)
+       transaction_id, refunded_cents)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (external_id) DO UPDATE SET
        status = excluded.status, currency = excluded.currency,
        total_cents = excluded.total_cents, source_updated_at = excluded.source_updated_at,
-       transaction_id = excluded.transaction_id
+       transaction_id = excluded.transaction_id, refunded_cents = excluded.refunded_cents
      WHERE ${replaces('orders', mode)}`,
     [
       order.externalId,
@@ -66,6 +66,7 @@ export async function projectOrder(client: PoolClient, order: Order, mode: Mode)
       order.totalCents,
       order.updatedAt,
       order.transactionId,
+      order.refundedCents,
     ],
   );
   return rowCount ?? 0;

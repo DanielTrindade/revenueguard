@@ -11,6 +11,8 @@ type RawOrder = {
   total: string;
   date_modified_gmt: string;
   transaction_id?: string;
+  /** Valores negativos, como `"-10.00"`. */
+  refunds?: { total: string }[];
 };
 
 const PER_PAGE = 100;
@@ -112,7 +114,13 @@ function toOrder(raw: RawOrder): Order {
     updatedAt: parseDate(`${raw.date_modified_gmt}Z`),
     // A ordem das chaves entra no hash do ledger: mudá-la regrava como novo todo pedido relido.
     transactionId: raw.transaction_id ?? '',
+    refundedCents: refundedCents(raw.refunds),
   };
+}
+
+function refundedCents(refunds: RawOrder['refunds']): number | null {
+  if (!Array.isArray(refunds)) return null;
+  return refunds.reduce((sum, { total }) => sum + toCents(String(total).replace(/^-/, '')), 0);
 }
 
 function parseDate(value: string): Date {

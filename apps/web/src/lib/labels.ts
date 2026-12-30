@@ -12,9 +12,10 @@ const ORDER_STATUS: Record<string, string> = {
   cancelled: 'cancelado',
   processing: 'processando',
   completed: 'concluído',
+  refunded: 'reembolsado',
 };
 
-const PAYMENT_STATUS: Record<string, string> = { approved: 'aprovado' };
+const PAYMENT_STATUS: Record<string, string> = { approved: 'aprovado', refunded: 'reembolsado' };
 
 const METHOD: Record<string, string> = { pix: 'Pix', bolbradesco: 'Boleto (Bradesco)' };
 
@@ -23,6 +24,11 @@ const INCONCLUSIVE: Record<string, string> = {
   order_not_found: 'O pedido referenciado pelo pagamento não foi encontrado.',
   amount_mismatch: 'O valor ou a moeda do pagamento não confere com o pedido.',
   order_status_unknown: 'O pedido está em um status que a regra não reconhece.',
+  refund_status_unclear:
+    'O pagamento tem valor devolvido, mas seu status não confirma um reembolso.',
+  refund_other_charge:
+    'O reembolso é de uma cobrança que não está registrada como a que deu baixa no pedido.',
+  order_refunds_unknown: 'Os reembolsos registrados no pedido ainda não foram coletados.',
 };
 
 export const orderStatusLabel = (status: string) => label(ORDER_STATUS, status);
@@ -36,6 +42,13 @@ export const PRIORITY_LABEL: Record<ExceptionCase['priority'], string> = {
 };
 
 export function caseReason({ rule, evidence }: ExceptionCase): string {
+  if (rule === 'refund_not_reflected') {
+    const status = orderStatusLabel(evidence.order.status);
+    const store = evidence.order.refundedCents
+      ? 'a loja registra só parte dele'
+      : 'a loja não registra reembolso';
+    return `O Mercado Pago devolveu dinheiro ao comprador, mas ${store} no pedido (status: ${status}).`;
+  }
   if (rule !== 'paid_without_settlement') return `Divergência apontada pela regra ${rule}.`;
   if (evidence.order.status === 'cancelled') {
     return 'Pagamento aprovado no Mercado Pago, mas o pedido foi cancelado na loja.';
@@ -75,6 +88,7 @@ export const CORRECTION_REASON: Record<string, string> = {
   payment_not_approved: 'O pagamento não está mais aprovado.',
   payment_order_mismatch: 'O pagamento não corresponde mais a este pedido.',
   payment_refunded: 'O pagamento tem reembolso.',
+  rule_without_correction: 'Não há correção prevista para a regra deste caso.',
   previous_outcome_unknown: 'Outra tentativa neste pedido ainda não teve o resultado confirmado.',
   settled_by_other_transaction: 'A baixa do pedido veio de outra transação.',
   source_unavailable: 'A loja ou o Mercado Pago não respondeu; nada foi escrito.',
@@ -87,6 +101,8 @@ export const reasonLabel = (reason: string) => label(CORRECTION_REASON, reason);
 
 export const BLOCK_LABEL: Record<BlockReason, string> = {
   unknown_rule: 'Não há correção prevista para esta regra.',
+  refund_rule:
+    'O painel não escreve reembolsos na loja. Confira o reembolso no Mercado Pago e registre-o no pedido; o caso sai da fila quando a coleta o encontrar.',
   applied_waiting:
     'A correção já foi aplicada. O caso sai da fila quando a coleta confirmar a baixa.',
   settled_waiting:
@@ -120,6 +136,11 @@ export const ATTRIBUTION: Record<Attribution, { label: string; description: stri
     label: 'Cancelado após a baixa',
     description:
       'O pedido recebeu a baixa deste pagamento e foi cancelado depois; não conta como reconciliado. Confira se cabe reembolso.',
+  },
+  refund_closed: {
+    label: 'Reembolso encerrado',
+    description:
+      'A loja passou a mostrar o reembolso ou deixou de contar o pedido como venda paga; não conta como reconciliado.',
   },
   payment_not_effective: {
     label: 'Encerrado sem baixa',

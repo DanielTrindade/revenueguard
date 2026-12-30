@@ -1,8 +1,9 @@
 // Contrato de GET /cases (apps/server/src/app.ts) e leitura da API pelo painel.
 
+/** `refundedCents` só vem nos casos de reembolso não refletido. */
 export type CaseEvidence = {
-  payment: { id: string; status: string; method: string };
-  order: { id: string; status: string; updatedAt: string };
+  payment: { id: string; status: string; method: string; refundedCents?: number };
+  order: { id: string; status: string; updatedAt: string; refundedCents?: number };
 };
 
 export const ATTEMPT_STATUSES = [

@@ -12,11 +12,13 @@ export type RebuildSummary = {
 export class LedgerGapError extends Error {}
 
 /** O `payload` volta do banco como JSON: datas em texto. */
-type Stored<T> = Omit<T, 'updatedAt' | 'approvedAt' | 'transactionId'> & {
+type Stored<T> = Omit<T, 'updatedAt' | 'approvedAt' | 'transactionId' | 'refundedCents'> & {
   updatedAt: string;
   approvedAt?: string | null;
   /** Ausente nos eventos de pedido anteriores à migração 005. */
   transactionId?: string;
+  /** No pagamento, sempre presente; no pedido, ausente antes da migração 008. */
+  refundedCents?: number | null;
 };
 
 /**
@@ -45,6 +47,7 @@ export async function rebuild(pool: Pool): Promise<RebuildSummary> {
             ...order,
             updatedAt: new Date(order.updatedAt),
             transactionId: order.transactionId ?? '',
+            refundedCents: order.refundedCents ?? null,
           },
           'rebuild',
         );
@@ -54,6 +57,7 @@ export async function rebuild(pool: Pool): Promise<RebuildSummary> {
           client,
           {
             ...payment,
+            refundedCents: payment.refundedCents as number,
             updatedAt: new Date(payment.updatedAt),
             approvedAt: payment.approvedAt ? new Date(payment.approvedAt) : null,
           },

@@ -60,6 +60,7 @@ function order(id: number, status: string, cents: number, updated = -60): SimOrd
     date_paid_gmt: null,
     payment_method: METHODS.pix.gateway,
     transaction_id: '',
+    refunds: [],
   };
 }
 

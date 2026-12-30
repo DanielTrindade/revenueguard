@@ -43,6 +43,18 @@ O painel mostra o valor sob investigação, os casos na ordem em que devem ser t
 
 O simulador cria 100 pedidos fictícios, com 3 pagos sem baixa que somam R$ 1.200,00, um deles já cancelado. Sem `--once`, o worker repete a cada 3 minutos.
 
+### Reembolso não refletido na loja
+
+A segunda regra (`refund_not_reflected`) abre um caso quando o Mercado Pago devolveu dinheiro e a loja ainda conta a venda como paga: pedido `processing` ou `completed`, sem o reembolso no status nem na lista de reembolsos. O valor exposto é o devolvido menos o que o pedido já registra. A regra só lê; o registro é feito pelo lojista, e a coleta seguinte encerra o caso. O simulador não traz um caso desses no conjunto de demonstração: os cenários estão nos testes (`refund-not-reflected.test.ts` e `refund.integration.test.ts`).
+
+Escolhas conservadoras, ainda por confirmar:
+
+- Pedido cancelado, pendente, em espera ou com falha não conta como venda paga: não há caso.
+- Se a transação do pedido não é a do pagamento reembolsado (como numa cobrança duplicada), ou o valor ou a moeda não confere, a regra devolve `inconclusive`.
+- Contestação e mediação não são tratadas como reembolso.
+- A loja tem a mesma tolerância da baixa (`SETTLEMENT_TOLERANCE_MINUTES`), contada da última atualização do pagamento, porque a data do reembolso não é coletada.
+- A leitura da lista `refunds` do pedido foi testada só no simulador, não em um WooCommerce real.
+
 ### Reconstruir o estado a partir do ledger
 
 `source_events` guarda cada versão de pedido e pagamento que a coleta recebeu. `orders` e `payments` são só o estado atual, e podem ser refeitos a partir dele, sem consultar a loja nem o PSP:

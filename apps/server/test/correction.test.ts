@@ -20,6 +20,7 @@ const order: Order = {
   status: 'pending',
   currency: 'BRL',
   totalCents: 5000,
+  refundedCents: 0,
   transactionId: '',
   updatedAt: at,
 };

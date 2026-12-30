@@ -102,6 +102,9 @@ describe('ação proposta', () => {
     );
     expect(proposalFor(withAttempts(attempt()))).toEqual(blocked('applied_waiting'));
     expect(proposalFor({ ...exceptionCase(), rule: 'outra' })).toEqual(blocked('unknown_rule'));
+    expect(proposalFor({ ...exceptionCase(), rule: 'refund_not_reflected' })).toEqual(
+      blocked('refund_rule'),
+    );
   });
 
   test('pedido que já tinha baixa espera a coleta seguinte', () => {
@@ -152,6 +155,11 @@ describe('estados e motivos', () => {
     }
   });
 
+  test('caso de reembolso encerrado não é tratado como encerrado sem baixa', () => {
+    const item = { ...exceptionCase(), rule: 'refund_not_reflected', status: 'resolved' } as const;
+    expect(attribution({ ...item, resolution: 'refund_reflected' })).toBe('refund_closed');
+  });
+
   test('aviso de dúvida some quando outra tentativa passa a ser a atual', () => {
     const input = { caseId: 1, key: 'painel-1-0', approvedBy: 'Ana' };
     const open = [
@@ -192,6 +200,7 @@ describe('estados e motivos', () => {
       'idempotency_key_reused',
       'correction_in_progress',
       'previous_outcome_unknown',
+      'rule_without_correction',
       'already_corrected',
       'corrections_disabled',
       'target_not_simulator',
