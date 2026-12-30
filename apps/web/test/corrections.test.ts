@@ -79,6 +79,20 @@ describe('ação proposta', () => {
     });
   });
 
+  const cancelled = (orderTransactionId: string) => {
+    const base = exceptionCase();
+    const order = { ...base.evidence.order, status: 'cancelled' };
+    return { ...base, orderTransactionId, evidence: { ...base.evidence, order } };
+  };
+
+  test('não oferece reativar o pedido cancelado que registra outra cobrança', () => {
+    expect(proposalFor(cancelled('900600'))).toEqual(blocked('cancelled_with_transaction'));
+  });
+
+  test('segue oferecendo no cancelado sem transação', () => {
+    expect(proposalFor(cancelled(''))).toEqual({ kind: 'offer' });
+  });
+
   test('explica por que não pode corrigir', () => {
     expect(proposalFor(exceptionCase(), { staleReason: 'order_not_found' })).toEqual(
       blocked('stale_evidence'),

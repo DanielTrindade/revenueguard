@@ -142,7 +142,8 @@ export function buildApi(
           `WITH ${CONFIRMED}
          SELECT c.id, c.rule, c.status, c.priority, c.payment_external_id AS "paymentId",
            c.order_external_id AS "orderId", c.exposed_cents AS "exposedCents", c.currency,
-           p.refunded_cents AS "refundedCents", c.evidence, c.occurred_at AS "occurredAt",
+           p.refunded_cents AS "refundedCents",
+           o.transaction_id AS "orderTransactionId", c.evidence, c.occurred_at AS "occurredAt",
            c.detected_at AS "detectedAt", c.resolved_at AS "resolvedAt", c.resolution,
            confirmed.cents AS "reconciledCents",
            coalesce((SELECT json_agg(json_build_object(
@@ -153,6 +154,7 @@ export function buildApi(
                'orderStatusAfter', a.after->'order'->>'status') ORDER BY a.id)
              FROM resolution_audit a WHERE a.case_id = c.id), '[]') AS corrections
          FROM reconciliation_cases c JOIN payments p ON p.external_id = c.payment_external_id
+         JOIN orders o ON o.external_id = c.order_external_id
          LEFT JOIN confirmed ON confirmed.id = c.id
          WHERE c.status = $2
          ORDER BY (c.priority = 'critical') DESC, c.currency, c.exposed_cents DESC, c.id`,

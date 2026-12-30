@@ -11,6 +11,7 @@ export const exceptionCase = (): ExceptionCase => ({
   exposedCents: 38_990,
   currency: 'BRL',
   refundedCents: 0,
+  orderTransactionId: '',
   evidence: {
     payment: { id: '900018', status: 'approved', method: 'pix' },
     order: { id: '1018', status: 'pending', updatedAt: '2026-12-29T11:00:00.000Z' },

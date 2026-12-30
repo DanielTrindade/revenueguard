@@ -95,6 +95,8 @@ export const BLOCK_LABEL: Record<BlockReason, string> = {
     'A evidência está desatualizada: a última verificação não conseguiu reavaliar este caso.',
   partial_refund:
     'O pagamento tem reembolso parcial, e a baixa pelo valor do pedido não se aplica.',
+  cancelled_with_transaction:
+    'O pedido foi cancelado e a loja registra nele outra cobrança. Não há baixa a propor; confira se cabe reembolso deste pagamento.',
   order_has_unfinished:
     'Outro caso deste pedido tem uma tentativa sem resultado confirmado. Consulte-a primeiro.',
 };

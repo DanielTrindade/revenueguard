@@ -590,6 +590,15 @@ test('não reativa o pedido cancelado que registra a baixa de outra cobrança', 
     reason: 'cancelled_with_transaction',
   });
   expect(writes).toBe(0);
+
+  // O painel recebe a transação do pedido para não oferecer a ação.
+  touch(1018, 2, {});
+  await cycle(10);
+  expect((await list('open')).cases).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ paymentId: '900600', orderTransactionId: '900018' }),
+    ]),
+  );
 });
 
 test('correção aplicada e pedido cancelado antes da coleta não vira reconciliado', async () => {

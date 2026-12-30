@@ -137,8 +137,9 @@ chave antiga e só recebe o resultado já registrado.
 "Consultar de novo" reenvia a mesma chave, que faz no máximo uma escrita. Se a API recusa a
 solicitação antes de registrar (HTTP 4xx sem tentativa), nada foi escrito e a tela mostra falha.
 
-Não há ação quando a última verificação não reavaliou o caso, quando há reembolso parcial, quando a
-correção já foi aplicada ou quando outro caso visível do mesmo pedido tem tentativa em aberto.
+Não há ação quando a última verificação não reavaliou o caso, quando há reembolso parcial, quando o
+pedido cancelado registra a transação de outra cobrança, quando a correção já foi aplicada ou quando
+outro caso visível do mesmo pedido tem tentativa em aberto.
 
 ### Reconciliado
 

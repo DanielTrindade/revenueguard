@@ -36,6 +36,7 @@ export type BlockReason =
   | 'settled_waiting'
   | 'stale_evidence'
   | 'partial_refund'
+  | 'cancelled_with_transaction'
   | 'order_has_unfinished';
 
 export type Proposal =
@@ -74,6 +75,11 @@ export function propose(
   }
   if (staleReason) return blocked('stale_evidence');
   if (item.refundedCents > 0) return blocked('partial_refund');
+  // A API sempre recusa reativar o pedido cancelado que registra a transação de outra cobrança.
+  const { orderTransactionId: transaction, paymentId } = item;
+  if (item.evidence.order.status === 'cancelled' && transaction && transaction !== paymentId) {
+    return blocked('cancelled_with_transaction');
+  }
   const sibling = cases.some(
     (other) =>
       other.id !== item.id &&
