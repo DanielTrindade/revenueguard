@@ -85,6 +85,7 @@ describe('voltar o último filtro para "Todas"', () => {
     ['filter-rule', 'rule', 'a'],
   ])('%s tira o "Limpar" e a contagem filtrada', (id, key, value) => {
     select(id)(value);
+    expect(apply).toHaveBeenLastCalledWith({ [key]: value });
     expect(hasClear()).toBe(true);
     select(id)(undefined);
     expect(apply).toHaveBeenLastCalledWith({ [key]: undefined });
