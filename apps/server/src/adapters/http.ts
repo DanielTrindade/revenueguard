@@ -14,6 +14,7 @@ export async function getJson(
     try {
       const response = await fetch(url, {
         headers: { authorization, accept: 'application/json' },
+        redirect: 'error',
         signal: AbortSignal.timeout(15_000),
       });
       if (response.ok) return await response.json();
@@ -25,6 +26,10 @@ export async function getJson(
       retryAfterMs = Number(response.headers.get('retry-after') ?? 0) * 1000 || 0;
     } catch (error) {
       if (error instanceof PermanentHttpError) throw error;
+      // Um redirecionamento recusado não muda se repetido.
+      if (isRefusedRedirect(error)) {
+        throw new PermanentHttpError(`${label}: redirecionamento recusado`);
+      }
       failure = error instanceof Error ? error.message : String(error);
     }
     if (attempt === ATTEMPTS) throw new Error(`${label}: ${failure} após ${ATTEMPTS} tentativas`);
@@ -33,6 +38,12 @@ export async function getJson(
       setTimeout(resolve, Math.min(Math.max(backoff, retryAfterMs), 30_000)),
     );
   }
+}
+
+/** Com `redirect: 'error'`, o `fetch` do Node só distingue o redirecionamento pela causa. */
+function isRefusedRedirect(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && cause.message === 'unexpected redirect';
 }
 
 export class PermanentHttpError extends Error {}
