@@ -15,7 +15,7 @@ TypeScript, Next.js com shadcn/ui, Fastify e PostgreSQL, em um monólito modular
 | `apps/server`    | Coleta, regras, worker e API         |
 | `apps/simulator` | WooCommerce e Mercado Pago fictícios |
 | `apps/web`       | Painel em Next.js e design system    |
-| `docs`           | Brief e desenho da correção          |
+| `docs`           | Brief, correção e cenários           |
 
 ## Desenvolvimento
 
@@ -42,6 +42,10 @@ pnpm dev             # em outro terminal; abra http://127.0.0.1:3000
 O painel mostra o valor sob investigação, os casos na ordem em que devem ser tratados, as evidências de cada um e a última verificação, com os pagamentos inconclusivos. Ele lê `GET /cases` a cada acesso, na porta `API_PORT` (4000), e não se atualiza sozinho: recarregue a página. As datas aparecem no fuso `America/Sao_Paulo`. A resposta bruta está em `curl http://127.0.0.1:4000/cases`.
 
 O simulador cria 100 pedidos fictícios, com 3 pagos sem baixa que somam R$ 1.200,00, um deles já cancelado. Sem `--once`, o worker repete a cada 3 minutos.
+
+### Medir a regra
+
+`pnpm test:integration scenarios` roda o ciclo completo sobre 30 cenários simulados e rotulados. Os números, com os denominadores e o que a regra deixa passar, estão em [`docs/cenarios.md`](docs/cenarios.md).
 
 ### Aprovar uma correção pelo painel
 
