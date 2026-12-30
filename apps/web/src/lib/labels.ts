@@ -117,6 +117,7 @@ const BLOCK_ACTION: Record<BlockReason, string> = {
   settled_waiting: 'aguardar a coleta',
   stale_evidence: 'conferir o pedido e o pagamento na origem',
   partial_refund: 'conferir o reembolso',
+  cancelled_with_transaction: 'conferir se cabe reembolso',
   order_has_unfinished: 'consultar a outra tentativa do pedido',
 };
 
