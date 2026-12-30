@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { Dataset, MetaInsight } from './dataset.ts';
+import { type Dataset, decimal, type GoogleAdsRow, type MetaInsight } from './dataset.ts';
 
 export type SimulatorOptions = {
   dataset: Dataset;
@@ -10,11 +10,15 @@ export type SimulatorOptions = {
   metaAccessToken?: string;
   /** Quantas chamadas à Meta simulada respondem 429 antes de funcionar. */
   metaRateLimited?: number;
+  /** Quantas consultas ao Google Ads simulado respondem 429 antes de funcionar. */
+  googleRateLimited?: number;
+  /** Linhas por página do Google Ads simulado; a API real usa 10.000. */
+  googlePageSize?: number;
 };
 
 type Query = Record<string, string | undefined>;
 
-/** Imita só os trechos do WooCommerce, do Mercado Pago e da Meta que o RevenueGuard consome. */
+/** Imita só os trechos do WooCommerce, do Mercado Pago, da Meta e do Google Ads que o RevenueGuard consome. */
 export function buildSimulator(options: SimulatorOptions): FastifyInstance {
   const { dataset } = options;
   const app = Fastify();
@@ -177,6 +181,8 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
     };
   });
 
+  registerGoogle(app, options);
+
   return app;
 
   function findOrder(params: unknown) {
@@ -188,4 +194,127 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
 /** As datas `_gmt` do WooCommerce vêm sem fuso. */
 function utc(value: string): number {
   return Date.parse(/(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`);
+}
+
+/** Credenciais fictícias do Google Ads simulado, as mesmas do `.env.example`. */
+export const GOOGLE_SIMULATED = {
+  clientId: 'SIMULADO-google-client',
+  clientSecret: 'SIMULADO-google-secret',
+  refreshToken: 'SIMULADO-google-refresh',
+  accessToken: 'SIMULADO-google-access',
+};
+
+/** Troca do refresh token e a consulta GAQL, só nas formas que o coletor usa. */
+function registerGoogle(app: FastifyInstance, options: SimulatorOptions) {
+  const { google } = options.dataset;
+  const pageSize = options.googlePageSize ?? 10_000;
+  let rateLimited = options.googleRateLimited ?? 0;
+
+  app.addContentTypeParser(
+    'application/x-www-form-urlencoded',
+    { parseAs: 'string' },
+    (_request, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))),
+  );
+
+  app.post('/token', async (request, reply) => {
+    reply.header('x-simulated', 'true');
+    const form = (request.body ?? {}) as Query;
+    if (
+      form.client_id !== GOOGLE_SIMULATED.clientId ||
+      form.client_secret !== GOOGLE_SIMULATED.clientSecret
+    ) {
+      return reply.code(401).send({ simulated: true, error: 'invalid_client' });
+    }
+    if (
+      form.grant_type !== 'refresh_token' ||
+      form.refresh_token !== GOOGLE_SIMULATED.refreshToken
+    ) {
+      return reply.code(400).send({ simulated: true, error: 'invalid_grant' });
+    }
+    return {
+      simulated: true,
+      access_token: GOOGLE_SIMULATED.accessToken,
+      expires_in: 3599,
+      token_type: 'Bearer',
+    };
+  });
+
+  // `::` é um dois-pontos literal no roteador do Fastify.
+  app.post('/:version/customers/:customerId/googleAds::search', async (request, reply) => {
+    reply.header('x-simulated', 'true');
+    const refuse = (code: number, status: string) =>
+      reply.code(code).send({
+        simulated: true,
+        error: { code, status, message: '[SIMULADO] consulta recusada' },
+      });
+    if (request.headers.authorization !== `Bearer ${GOOGLE_SIMULATED.accessToken}`) {
+      return refuse(401, 'UNAUTHENTICATED');
+    }
+    if ((request.params as { customerId: string }).customerId !== google.account.customerId) {
+      return refuse(403, 'PERMISSION_DENIED');
+    }
+    if (rateLimited > 0) {
+      rateLimited--;
+      return refuse(429, 'RESOURCE_EXHAUSTED');
+    }
+    const { query = '', pageToken } = (request.body ?? {}) as Query;
+
+    if (/FROM customer\b/.test(query)) {
+      const { currencyCode, timeZone } = google.account;
+      return {
+        simulated: true,
+        results: [{ customer: { currencyCode, timeZone } }],
+        fieldMask: 'customer.currencyCode,customer.timeZone',
+      };
+    }
+
+    const range = /segments\.date BETWEEN '([\d-]+)' AND '([\d-]+)'/.exec(query);
+    const cost = query.includes('metrics.cost_micros');
+    const purchases = query.includes("segments.conversion_action_category = 'PURCHASE'");
+    // Como na API, gasto não se segmenta por categoria de conversão: são duas consultas.
+    if (!/FROM campaign\b/.test(query) || !range || cost === purchases) {
+      return refuse(400, 'INVALID_ARGUMENT');
+    }
+    const [, since = '', until = ''] = range;
+    // Como na API, linhas com todas as métricas zeradas não vêm.
+    const rows = google.rows.filter(
+      (row) =>
+        row.day >= since &&
+        row.day <= until &&
+        (cost ? row.costCents > 0 : row.conversions > 0 || row.conversionValueCents > 0),
+    );
+    const offset = pageToken ? Number(Buffer.from(pageToken, 'base64url').toString()) : 0;
+    const end = offset + pageSize;
+    const page = rows.slice(offset, end);
+    return {
+      simulated: true,
+      // A API omite listas vazias.
+      ...(page.length > 0 && { results: page.map((row) => toGoogleRow(google, row, cost)) }),
+      ...(end < rows.length && { nextPageToken: Buffer.from(String(end)).toString('base64url') }),
+      fieldMask: cost
+        ? 'campaign.id,campaign.name,segments.date,metrics.costMicros'
+        : 'campaign.id,campaign.name,segments.date,metrics.conversions,metrics.conversionsValue',
+    };
+  });
+}
+
+function toGoogleRow(google: Dataset['google'], row: GoogleAdsRow, cost: boolean) {
+  return {
+    campaign: {
+      resourceName: `customers/${google.account.customerId}/campaigns/${row.campaignId}`,
+      id: row.campaignId,
+      name: row.campaignName,
+    },
+    // Como na API: int64 em texto; micros são milionésimos, ou seja, centavos × 10.000.
+    metrics: cost
+      ? { costMicros: String(BigInt(row.costCents) * 10_000n) }
+      : {
+          conversions: row.conversions,
+          conversionsValue: Number(decimal(row.conversionValueCents)),
+        },
+    segments: {
+      date: row.day,
+      ...(!cost && { conversionActionCategory: 'PURCHASE' }),
+    },
+  };
 }

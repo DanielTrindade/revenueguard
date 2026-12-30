@@ -1,20 +1,61 @@
 import type { Pool } from 'pg';
+import { type GoogleAdsConfig, openGoogleAds } from './adapters/google-ads.ts';
 import { fetchAdAccount, fetchCampaignSnapshots, type MetaConfig } from './adapters/meta.ts';
 import { SourceError } from './cycle.ts';
 import { transaction } from './db/pool.ts';
 import { addDays, dayIn } from './domain/day.ts';
+import type { AdAccount, CampaignSnapshot } from './domain/types.ts';
 import { ingestSnapshot } from './ingest.ts';
 
+type Range = { since: string; until: string };
+
+/** Uma conta de anúncios a coletar, de qualquer plataforma. */
+export type AdsSource = {
+  platform: AdAccount['platform'];
+  accountId: string;
+  /** Dias recoletados, contando hoje: a plataforma ainda revisa os números deles. */
+  days: number;
+  open: () => Promise<{
+    account: AdAccount;
+    snapshots: (range: Range) => Promise<CampaignSnapshot[]>;
+  }>;
+};
+
+/** Maior janela de conversão após o clique que o Google Ads permite. */
+const GOOGLE_MAX_WINDOW_DAYS = 90;
+
+export function metaSource(config: MetaConfig): AdsSource {
+  return {
+    platform: 'meta',
+    accountId: config.accountId,
+    // A Meta revisa números por até 28 dias.
+    days: 30,
+    open: async () => {
+      const account = await fetchAdAccount(config);
+      return { account, snapshots: (range) => fetchCampaignSnapshots(config, account, range) };
+    },
+  };
+}
+
+export function googleSource(config: GoogleAdsConfig): AdsSource {
+  return {
+    platform: 'google',
+    accountId: config.customerId,
+    // A conversão entra no dia do clique. A folga de 7 dias relê esse dia depois de fechada a
+    // janela, mesmo que algumas coletas falhem (o período conta hoje, então 90 não bastaria).
+    days: GOOGLE_MAX_WINDOW_DAYS + 7,
+    open: () => openGoogleAds(config),
+  };
+}
+
 export type AdsSummary = {
-  platform: 'meta';
+  platform: AdAccount['platform'];
   snapshots: number;
   since: string;
   until: string;
 };
 
 const INTERVAL_MS = 24 * 60 * 60 * 1000;
-/** A plataforma revisa números de dias passados (a Meta, por até 28). */
-const DAYS = 30;
 
 /**
  * Uma vez por dia, recoleta os últimos dias de anúncios e substitui o período inteiro, para que
@@ -23,10 +64,10 @@ const DAYS = 30;
  */
 export async function runAdsCycle(
   pool: Pool,
-  meta: MetaConfig,
+  ads: AdsSource,
   now: Date = new Date(),
 ): Promise<AdsSummary | null> {
-  const source = `meta:${meta.accountId}`;
+  const source = `${ads.platform}:${ads.accountId}`;
   const client = await pool.connect();
   let locked = false;
   try {
@@ -45,10 +86,10 @@ export async function runAdsCycle(
 
     // Todas as páginas antes de gravar: uma falha no meio não deixa o período pela metade.
     const { account, range, snapshots } = await (async () => {
-      const account = await fetchAdAccount(meta);
+      const { account, snapshots: fetchRange } = await ads.open();
       const until = dayIn(account.timezone, now);
-      const range = { since: addDays(until, 1 - DAYS), until };
-      const snapshots = await fetchCampaignSnapshots(meta, account, range);
+      const range = { since: addDays(until, 1 - ads.days), until };
+      const snapshots = await fetchRange(range);
       return { account, range, snapshots };
     })().catch((error: Error) => {
       throw new SourceError(error.message, { cause: error });
@@ -67,7 +108,7 @@ export async function runAdsCycle(
         [source, now],
       );
     });
-    return { platform: 'meta', snapshots: snapshots.length, ...range };
+    return { platform: ads.platform, snapshots: snapshots.length, ...range };
   } finally {
     let broken = false;
     if (locked) {

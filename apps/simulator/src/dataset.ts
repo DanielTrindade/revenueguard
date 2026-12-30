@@ -50,7 +50,24 @@ export type MetaAds = {
   insights: MetaInsight[];
 };
 
+/** Dinheiro em centavos inteiros; o simulador converte para micros só ao responder. */
+export type GoogleAdsRow = {
+  campaignId: string;
+  campaignName: string;
+  day: string;
+  costCents: number;
+  /** Compras atribuídas; a API admite frações. */
+  conversions: number;
+  conversionValueCents: number;
+};
+
+export type GoogleAds = {
+  account: { customerId: string; currencyCode: string; timeZone: string };
+  rows: GoogleAdsRow[];
+};
+
 export type Dataset = {
+  google: GoogleAds;
   meta: MetaAds;
   orders: WooOrder[];
   payments: MercadoPagoPayment[];
@@ -89,7 +106,13 @@ const wooDate = (ms: number) => new Date(ms).toISOString().slice(0, 19);
 const mpDate = (ms: number) => new Date(ms).toISOString();
 
 export function createDataset(now: Date = new Date()): Dataset {
-  const dataset: Dataset = { meta: createMetaAds(now), orders: [], payments: [], expected: [] };
+  const dataset: Dataset = {
+    google: createGoogleAds(now),
+    meta: createMetaAds(now),
+    orders: [],
+    payments: [],
+    expected: [],
+  };
   const start = now.getTime() - 24 * 60 * MINUTE;
 
   for (let index = 0; index < 100; index++) {
@@ -238,4 +261,38 @@ function createMetaAds(now: Date): MetaAds {
     }
   }
   return { account, insights };
+}
+
+/**
+ * SIMULADO: 3 campanhas fictícias em 90 dias, a maior janela de conversão, sem relação com os
+ * pedidos acima.
+ */
+function createGoogleAds(now: Date): GoogleAds {
+  const timeZone = 'America/Sao_Paulo';
+  const account = { customerId: '1112223333', currencyCode: 'BRL', timeZone };
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  const campaigns = ['Pesquisa da marca', 'Shopping', 'Display'];
+  const rows: GoogleAdsRow[] = [];
+  for (let ago = 89; ago >= 0; ago--) {
+    const day = new Date(Date.parse(`${today}T00:00:00Z`) - ago * 24 * 60 * MINUTE)
+      .toISOString()
+      .slice(0, 10);
+    for (const [index, name] of campaigns.entries()) {
+      const conversions = name === 'Display' ? 0 : 1 + ((ago + index) % 3) / 2;
+      rows.push({
+        campaignId: String(770_001 + index),
+        campaignName: `[SIMULADO] ${name}`,
+        day,
+        costCents: 1_800 + index * 1_200 + ago * 41,
+        conversions,
+        conversionValueCents: Math.round(conversions * 7_990),
+      });
+    }
+  }
+  return { account, rows };
 }

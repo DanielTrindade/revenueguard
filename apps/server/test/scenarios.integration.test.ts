@@ -15,7 +15,8 @@ const databaseUrl =
   process.env.DATABASE_URL ?? 'postgres://revenueguard:revenueguard@127.0.0.1:5432/revenueguard';
 const database = `rg_test_${randomBytes(6).toString('hex')}`;
 const admin = createPool(databaseUrl);
-const dataset: Dataset = { meta: createDataset(NOW).meta, orders: [], payments: [], expected: [] };
+const { google, meta } = createDataset(NOW);
+const dataset: Dataset = { google, meta, orders: [], payments: [], expected: [] };
 const charges = SCENARIOS.flatMap(({ name, charges }) =>
   charges.map((charge) => ({ name, ...charge })),
 );
