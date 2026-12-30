@@ -28,6 +28,10 @@ const INCONCLUSIVE: Record<string, string> = {
     'O pagamento tem valor devolvido, mas seu status não confirma um reembolso.',
   refund_other_charge:
     'O reembolso é de uma cobrança que não está registrada como a que deu baixa no pedido.',
+  other_charge_paid:
+    'Há reembolso sem registro no pedido, mas outra cobrança aprovada dele segue paga.',
+  multiple_refunds:
+    'Mais de uma cobrança do pedido tem reembolso, e a loja não registra a soma deles.',
   order_refunds_unknown: 'Os reembolsos registrados no pedido ainda não foram coletados.',
 };
 

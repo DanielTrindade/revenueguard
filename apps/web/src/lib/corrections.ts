@@ -62,7 +62,10 @@ export function propose(
   if (open) return { kind: 'consult', attempt: open };
 
   const blocked = (reason: BlockReason) => ({ kind: 'blocked', reason }) as const;
-  if (item.rule === 'refund_not_reflected') return blocked('refund_rule');
+  // Antes de mandar registrar o reembolso: a evidência dele precisa estar valendo.
+  if (item.rule === 'refund_not_reflected') {
+    return blocked(staleReason ? 'stale_evidence' : 'refund_rule');
+  }
   if (item.rule !== 'paid_without_settlement') return blocked('unknown_rule');
   if (item.corrections.some(({ status }) => status === 'applied')) {
     return blocked('applied_waiting');

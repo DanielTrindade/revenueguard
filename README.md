@@ -51,6 +51,7 @@ Escolhas conservadoras, ainda por confirmar:
 
 - Pedido cancelado, pendente, em espera ou com falha não conta como venda paga: não há caso.
 - Se a transação do pedido não é a do pagamento reembolsado (como numa cobrança duplicada), ou o valor ou a moeda não confere, a regra devolve `inconclusive`.
+- O pedido soma os reembolsos sem dizer de qual cobrança é cada um, então o registrado é comparado com o total devolvido em todas as cobranças dele. Se não cobre o total e há outra cobrança aprovada com saldo (`other_charge_paid`) ou outro reembolso (`multiple_refunds`), a regra devolve `inconclusive`.
 - Contestação e mediação não são tratadas como reembolso.
 - A loja tem a mesma tolerância da baixa (`SETTLEMENT_TOLERANCE_MINUTES`), contada da última atualização do pagamento, porque a data do reembolso não é coletada.
 - A leitura da lista `refunds` do pedido foi testada só no simulador, não em um WooCommerce real.

@@ -5,7 +5,7 @@ import type { Order, Payment } from '../src/domain/types.ts';
 // Dados simulados. Duplicata e ordem de entrega: refund.integration.test.ts.
 
 const now = new Date('2026-12-29T12:00:00Z');
-const context = { now, toleranceMs: 5 * 60_000 };
+const context = { now, toleranceMs: 5 * 60_000, otherCharges: [] as Payment[] };
 const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
 
 const payment = (changes: Partial<Payment> = {}): Payment => ({
@@ -31,10 +31,11 @@ const order = (changes: Partial<Order> = {}): Order => ({
   updatedAt: minutesAgo(80),
   ...changes,
 });
-const divergent = (exposedCents: number) => ({
+const divergent = (exposedCents: number, refundedCents = exposedCents) => ({
   kind: 'divergent',
   priority: 'high',
   exposedCents,
+  refundedCents,
 });
 
 test.each(['processing', 'completed'])('reembolso total com pedido em %s', (status) => {
@@ -44,7 +45,7 @@ test.each(['processing', 'completed'])('reembolso total com pedido em %s', (stat
 test('reembolso parcial expõe só o que a loja não registrou', () => {
   expect(evaluateRefund(partial(), order(), context)).toEqual(divergent(4_000));
   expect(evaluateRefund(partial(), order({ refundedCents: 1_500 }), context)).toEqual(
-    divergent(2_500),
+    divergent(2_500, 4_000),
   );
 });
 
@@ -88,4 +89,34 @@ test('dentro da tolerância, espera a loja registrar; no limite, aponta', () => 
     evaluateRefund(payment({ updatedAt: minutesAgo(minutes) }), order(), context);
   expect(at(4)).toEqual({ kind: 'waiting' });
   expect(at(5)).toEqual(divergent(10_000));
+});
+
+const other = (changes: Partial<Payment> = {}) =>
+  payment({ externalId: 'p2', status: 'approved', refundedCents: 0, ...changes });
+const withCharges = (target: Order, ...otherCharges: Payment[]) =>
+  evaluateRefund(payment(), target, { ...context, otherCharges });
+
+test('outra cobrança ainda paga torna a divergência ambígua', () => {
+  const verdict = { kind: 'inconclusive', reason: 'other_charge_paid' };
+  expect(withCharges(order(), other())).toEqual(verdict);
+  expect(withCharges(order(), other({ refundedCents: 4_000 }))).toEqual(verdict);
+  expect(withCharges(order(), other({ status: 'rejected' }))).toEqual(divergent(10_000));
+});
+
+test('o registrado no pedido é comparado com a soma devolvida nas cobranças', () => {
+  const second = other({ status: 'refunded' });
+  expect(withCharges(order({ refundedCents: 10_000 }), second)).toEqual({
+    kind: 'inconclusive',
+    reason: 'multiple_refunds',
+  });
+  expect(withCharges(order({ refundedCents: 20_000 }), second)).toEqual({
+    kind: 'ok',
+    reason: 'refund_reflected',
+  });
+});
+
+test('status reembolsado sem valor informado usa o total da cobrança', () => {
+  expect(evaluateRefund(payment({ refundedCents: 0 }), order(), context)).toEqual(
+    divergent(10_000),
+  );
 });

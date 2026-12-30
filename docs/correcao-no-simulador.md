@@ -49,7 +49,8 @@ durante chamadas HTTP.
 4. Conclui tentativas órfãs ou incertas do pedido, só por leitura. Sem `before`, nada foi escrito.
    Se alguma continuar em aberto, recusa `previous_outcome_unknown`.
 5. Reserva a chave (`pending`).
-6. Exige caso aberto ou em investigação; lê pagamento e pedido atuais; aplica a regra pura.
+6. Exige caso aberto ou em investigação da regra `paid_without_settlement` (senão,
+   `rule_without_correction`); lê pagamento e pedido atuais; aplica a regra pura.
 7. Grava `before` e `settle_after` (antes de escrever).
 8. Identifica o simulador de novo. Falhou: `refused` (`target_not_simulator`), nada é escrito.
    Passou: uma única escrita, sem nova tentativa e sem seguir redirecionamento.
@@ -93,6 +94,7 @@ recebeu ainda pode ser gravado, e repetir a chave só lê.
 - Uma escrita que chegue depois de `settle_after`, já dada como `not_applied`, não é registrada. Uma
   nova escrita não repete o efeito, porque `set_paid` não age em pedido já baixado.
 - Caso com reembolso parcial não pode ser corrigido (`payment_refunded`).
+- Caso de `refund_not_reflected` não tem correção: nada escreve reembolsos na loja.
 - A escrita não é condicional ao estado lido. Se a loja der baixa e cancelar entre a leitura e a
   escrita, quem impede a reativação é o simulador, que ignora `set_paid` em pedido cancelado com
   transação.
@@ -161,7 +163,8 @@ solicitação antes de registrar (HTTP 4xx sem tentativa), nada foi escrito e a 
 
 Não há ação quando a última verificação não reavaliou o caso, quando há reembolso parcial, quando o
 pedido cancelado registra a transação de outra cobrança, quando a correção já foi aplicada ou quando
-outro caso visível do mesmo pedido tem tentativa em aberto.
+outro caso visível do mesmo pedido tem tentativa em aberto. O caso de `refund_not_reflected` nunca
+tem ação: a tela pede o registro do reembolso na loja, só enquanto a evidência vale.
 
 ### Reconciliado
 
@@ -182,4 +185,5 @@ avançá-lo. Até a coleta seguinte, nada dos casos antigos conta.
 
 `GET /cases` passa a trazer, por caso, o valor reembolsado do pagamento e o histórico das
 tentativas (quem, quando, resultado, status antes e depois), e o total reconciliado. Só leitura, sem
-dados de compradores.
+dados de compradores. No caso de reembolso, a evidência traz também o valor devolvido que a regra
+usou e o que o pedido registra.

@@ -177,6 +177,64 @@ test('fora de ordem: versões antigas do pagamento e do pedido não desfazem o r
   expect(await caseCount()).toBe(1);
 });
 
+/** Outra cobrança aprovada do mesmo pedido, como num pagamento em duplicidade. */
+function chargeAgain() {
+  dataset.payments.push({ ...structuredClone(thePayment()), id: 900_900 });
+}
+
+test('a cobrança da baixa é devolvida e a outra segue paga: não abre caso', async () => {
+  chargeAgain();
+  refund(cents(), 10);
+  expect(await collect(20)).toMatchObject({
+    opened: 0,
+    inconclusive: [{ paymentId: '900001', reason: 'other_charge_paid' }],
+  });
+  expect(await caseCount()).toBe(0);
+});
+
+test('duas cobranças devolvidas e só uma registrada não passam por refletidas', async () => {
+  chargeAgain();
+  refund(cents(), 10);
+  const second = dataset.payments[1] as Dataset['payments'][number];
+  Object.assign(second, {
+    status: 'refunded',
+    transaction_amount_refunded: second.transaction_amount,
+    date_last_updated: at(10).toISOString(),
+  });
+  registerInStore(cents(), 10);
+  const summary = await collect(20);
+  expect(summary).toMatchObject({
+    opened: 0,
+    inconclusive: [
+      { paymentId: '900001', reason: 'multiple_refunds' },
+      { paymentId: '900900', reason: 'multiple_refunds' },
+    ],
+  });
+});
+
+test('um novo reembolso atualiza valor, evidência e data do mesmo caso', async () => {
+  refund(1_000, 10);
+  await collect(20);
+  refund(2_500, 30);
+  expect(await collect(40)).toMatchObject({ opened: 0, resolved: 0 });
+  expect((await cases()).cases).toMatchObject([
+    {
+      exposedCents: 2_500,
+      occurredAt: at(30).toISOString(),
+      evidence: { payment: { refundedCents: 2_500 } },
+    },
+  ]);
+});
+
+test('a evidência grava o valor usado quando o PSP só informa o status', async () => {
+  thePayment().status = 'refunded';
+  thePayment().date_last_updated = at(10).toISOString();
+  await collect(20);
+  expect((await cases()).cases).toMatchObject([
+    { exposedCents: cents(), evidence: { payment: { refundedCents: cents() } } },
+  ]);
+});
+
 test('a API recusa a correção do caso sem escrever na loja', async () => {
   refund(cents(), 10);
   await collect(20);

@@ -125,19 +125,19 @@ export function CaseCard({
           source={`Pagamento (Mercado Pago)${newerRead ? ', na última coleta' : ''}`}
           fields={[
             { label: 'ID externo', value: payment.id },
+            ...amount('Valor reembolsado', payment.refundedCents),
             { label: 'Status', value: paymentStatusLabel(payment.status) },
             { label: 'Método', value: methodLabel(payment.method) },
             { label: dateLabel, value: formatDateTime(item.occurredAt) },
-            ...amount('Valor reembolsado', payment.refundedCents),
           ]}
         />
         <Evidence
           source={`Pedido (WooCommerce)${newerRead ? ', na última coleta' : ''}`}
           fields={[
             { label: 'ID externo', value: order.id },
+            ...amount('Reembolso registrado', order.refundedCents),
             { label: 'Status', value: orderStatusLabel(order.status) },
             { label: 'Atualizado em', value: formatDateTime(order.updatedAt) },
-            ...amount('Reembolso registrado', order.refundedCents),
           ]}
         />
       </CardContent>

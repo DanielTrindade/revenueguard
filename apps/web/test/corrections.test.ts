@@ -105,6 +105,12 @@ describe('ação proposta', () => {
     expect(proposalFor({ ...exceptionCase(), rule: 'refund_not_reflected' })).toEqual(
       blocked('refund_rule'),
     );
+    expect(
+      proposalFor(
+        { ...exceptionCase(), rule: 'refund_not_reflected' },
+        { staleReason: 'refund_status_unclear' },
+      ),
+    ).toEqual(blocked('stale_evidence'));
   });
 
   test('pedido que já tinha baixa espera a coleta seguinte', () => {

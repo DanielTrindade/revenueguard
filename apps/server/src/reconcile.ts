@@ -50,10 +50,17 @@ export async function reconcile(
      ORDER BY p.external_id`,
   );
 
+  const chargesByOrder = Map.groupBy(rows.map(paymentFrom), (charge) => charge.orderExternalId);
+
   for (const row of rows) {
     const payment = paymentFrom(row);
     const order = orderFrom(row);
     const context = { now, toleranceMs };
+    const otherCharges = payment.orderExternalId
+      ? (chargesByOrder.get(payment.orderExternalId) ?? []).filter(
+          (charge) => charge.externalId !== payment.externalId,
+        )
+      : [];
     const verdicts = [
       {
         rule: RULE,
@@ -62,7 +69,7 @@ export async function reconcile(
       },
       {
         rule: REFUND_RULE,
-        verdict: evaluateRefund(payment, order, context),
+        verdict: evaluateRefund(payment, order, { ...context, otherCharges }),
         occurredAt: payment.updatedAt,
       },
     ];
@@ -86,13 +93,13 @@ export async function reconcile(
       }
       if (verdict.kind === 'divergent' && order) {
         // Valores só entram na evidência da regra que os compara.
-        const refunds = rule === REFUND_RULE;
+        const refunds = 'refundedCents' in verdict;
         const evidence = {
           payment: {
             id: payment.externalId,
             status: payment.status,
             method: payment.method,
-            ...(refunds && { refundedCents: payment.refundedCents }),
+            ...(refunds && { refundedCents: verdict.refundedCents }),
           },
           order: {
             id: order.externalId,
@@ -110,7 +117,10 @@ export async function reconcile(
              WHERE rule = $1 AND payment_external_id = $2 AND status = 'false_positive')
            ON CONFLICT (rule, payment_external_id) WHERE status IN ('open', 'investigating')
            DO UPDATE SET priority = excluded.priority, exposed_cents = excluded.exposed_cents,
-             evidence = excluded.evidence
+             evidence = excluded.evidence,
+             -- No reembolso, a data acompanha o pagamento: um novo reembolso a atualiza.
+             occurred_at = CASE WHEN $10 THEN excluded.occurred_at
+               ELSE reconciliation_cases.occurred_at END
            RETURNING xmax = 0 AS inserted`,
           [
             rule,
@@ -122,6 +132,7 @@ export async function reconcile(
             JSON.stringify(evidence),
             occurredAt,
             now,
+            refunds,
           ],
         );
         if (saved[0]?.inserted) summary.opened++;
