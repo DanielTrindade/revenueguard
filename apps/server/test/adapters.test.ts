@@ -1,3 +1,5 @@
+import type { AddressInfo } from 'node:net';
+import Fastify from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
 import { getJson } from '../src/adapters/http.ts';
 import { orderIdFrom } from '../src/adapters/mercado-pago.ts';
@@ -33,6 +35,27 @@ test('desiste após o limite, sem expor a query no erro', async () => {
   expect(fetch).toHaveBeenCalledTimes(4);
   expect(String(error)).toContain('http://loja.test/orders');
   expect(String(error)).not.toMatch(/valor|segredo/);
+});
+
+// Servidores de verdade: a recusa depende de como o `fetch` do Node relata o redirecionamento.
+test.each([301, 302, 307])('não segue nem repete um redirecionamento %i', async (status) => {
+  const received: string[] = [];
+  const server = Fastify();
+  server.addHook('onRequest', async (request) => {
+    received.push(request.url);
+  });
+  server.get('/orders', async (_request, reply) => reply.redirect('/destino', status));
+  server.get('/destino', async () => ({}));
+  await server.listen({ port: 0, host: '127.0.0.1' });
+  const origin = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
+  try {
+    await expect(
+      getJson(new URL('/orders?chave=valor', origin), 'segredo', { baseDelayMs: 1 }),
+    ).rejects.toThrow(`${origin}/orders: redirecionamento recusado`);
+    expect(received).toEqual(['/orders?chave=valor']);
+  } finally {
+    await server.close();
+  }
 });
 
 test.each([

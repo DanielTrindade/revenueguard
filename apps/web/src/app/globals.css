@@ -65,7 +65,7 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: oklch(0.556 0 0);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -116,9 +116,23 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/*
+ * Foco nos avisos: o anel do Sonner quase não contrasta, e a lista tem altura 0, então o foco nela
+ * é desenhado em volta dos avisos, afastado para se distinguir do foco em um deles. Usa `:focus`
+ * porque, depois de um clique, o Alt+T não ativa `:focus-visible`.
+ */
+[data-sonner-toast]:focus-visible {
+  outline: 3px solid var(--ring);
+}
+
+[data-sonner-toaster]:focus > [data-sonner-toast] {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground;

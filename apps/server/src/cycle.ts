@@ -15,6 +15,14 @@ const LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 /** Relê os últimos minutos para não perder alterações feitas durante a coleta anterior. */
 const OVERLAP_MS = 10 * 60 * 1000;
 
+/** Falha ao coletar da loja ou do PSP. A mensagem vem dos adaptadores e pode ser registrada. */
+export class SourceError extends Error {}
+
+const fromSource = <T>(read: Promise<T>) =>
+  read.catch((error: Error) => {
+    throw new SourceError(error.message, { cause: error });
+  });
+
 /** Coleta, registra e concilia. Devolve `null` se outro ciclo já estiver em andamento. */
 export async function runCycle(
   pool: Pool,
@@ -32,11 +40,10 @@ export async function runCycle(
 
     // Pagamentos primeiro: na ordem inversa, um pedido baixado entre as duas leituras
     // pareceria uma divergência. Se uma fonte falhar, nada é conciliado com dados parciais.
-    const payments = await fetchPayments(
-      config.mercadoPago,
-      await since(client, MERCADO_PAGO, now),
-    );
-    const orders = await fetchOrders(config.woocommerce, await since(client, WOOCOMMERCE, now));
+    const paymentsSince = await since(client, MERCADO_PAGO, now);
+    const payments = await fromSource(fetchPayments(config.mercadoPago, paymentsSince));
+    const ordersSince = await since(client, WOOCOMMERCE, now);
+    const orders = await fromSource(fetchOrders(config.woocommerce, ordersSince));
 
     return await transaction(client, async () => {
       for (const order of orders) await ingestOrder(client, order);
@@ -46,8 +53,14 @@ export async function runCycle(
       return await reconcile(client, { now, toleranceMs: config.toleranceMs });
     });
   } finally {
-    if (locked) await client.query("SELECT pg_advisory_unlock(hashtext('revenueguard:cycle'))");
-    client.release();
+    // Se a liberação falhar, a conexão é descartada: não volta ao pool nem guarda a trava.
+    let broken = false;
+    if (locked) {
+      await client
+        .query("SELECT pg_advisory_unlock(hashtext('revenueguard:cycle'))")
+        .catch(() => (broken = true));
+    }
+    client.release(broken);
   }
 }
 

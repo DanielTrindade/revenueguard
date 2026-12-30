@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cycleConfig, positive, required } from './config.ts';
-import { runCycle } from './cycle.ts';
-import { createPool } from './db/pool.ts';
+import { runCycle, SourceError } from './cycle.ts';
+import { createPool, errorCode } from './db/pool.ts';
 
 const pool = createPool(required('DATABASE_URL'));
 const config = cycleConfig();
@@ -17,7 +17,9 @@ do {
     console.log(JSON.stringify({ at: new Date(), ...(summary ?? { skipped: true }) }));
   } catch (error) {
     // O próximo ciclo recomeça do último cursor gravado.
-    console.error(JSON.stringify({ at: new Date(), error: String(error) }));
+    // Fora da coleta, o erro é do banco: só o código.
+    const reason = error instanceof SourceError ? String(error) : errorCode(error as Error);
+    console.error(JSON.stringify({ at: new Date(), error: reason }));
     if (once) process.exitCode = 1;
   }
   if (once) break;

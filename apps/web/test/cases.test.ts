@@ -58,6 +58,21 @@ test('intercala as duas listas na ordem da API: crítico, valor e id', async () 
   ]);
 });
 
+test('não compara centavos de moedas diferentes: críticos, depois moeda e valor', async () => {
+  const open = [
+    item(1, { currency: 'USD', exposedCents: 900 }),
+    item(2, { currency: 'BRL', exposedCents: 100 }),
+    item(3, { currency: 'USD', exposedCents: 50, priority: 'critical' }),
+  ];
+  const investigating = [
+    item(4, { status: 'investigating', currency: 'BRL', exposedCents: 500 }),
+    item(5, { status: 'investigating', currency: 'BRL', exposedCents: 10, priority: 'critical' }),
+  ];
+  expect(idsOf(await loadCases('http://api', byStatus(open, investigating)))).toEqual([
+    5, 3, 4, 2, 1,
+  ]);
+});
+
 test('só casos em investigação não é fila vazia', async () => {
   const only = [item(1, { status: 'investigating' })];
   expect(panelState(await loadCases('http://api', byStatus([], only)), now)).toBe('cases');

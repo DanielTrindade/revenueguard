@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { type CorrectionConfig, type CorrectionRecord, requestCorrection } from './corrections.ts';
+import { connectWithin, errorCode, REQUEST_DB_BUDGET_MS, type Session } from './db/pool.ts';
 import { SETTLED } from './domain/paid-without-settlement.ts';
 
 const STATUSES = ['open', 'investigating', 'resolved', 'false_positive'];
@@ -30,9 +31,20 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export function buildApi(
   pool: Pool,
-  { corrections = null }: { corrections?: CorrectionConfig | null } = {},
+  {
+    corrections = null,
+    dbBudgetMs = REQUEST_DB_BUDGET_MS,
+  }: { corrections?: CorrectionConfig | null; dbBudgetMs?: number } = {},
 ): FastifyInstance {
   const app = Fastify();
+  const withDatabase = async <T>(work: (database: Session) => Promise<T>) => {
+    const database = await connectWithin(pool, dbBudgetMs);
+    try {
+      return await work(database);
+    } finally {
+      database.release();
+    }
+  };
   // `text/plain` pode ser enviado por outro site sem preflight.
   app.removeContentTypeParser('text/plain');
 
@@ -41,6 +53,20 @@ export function buildApi(
     if (!host || !LOCAL_HOSTS.has(host)) {
       return reply.code(403).send({ error: 'host_not_allowed' });
     }
+  });
+
+  // Sem isto, uma falha como o banco fora do ar responderia sem deixar rastro no servidor. A
+  // mensagem do erro pode citar o usuário do banco, então só o código é registrado.
+  app.addHook('onError', async (request, _reply, error) => {
+    if ((error.statusCode ?? 500) < 500) return;
+    console.error(
+      JSON.stringify({
+        at: new Date(),
+        error: 'request_failed',
+        route: request.routeOptions.url,
+        code: errorCode(error),
+      }),
+    );
   });
 
   app.post(
@@ -79,17 +105,22 @@ export function buildApi(
       },
     },
     async (request, reply) => {
-      const correction = await requestCorrection(pool, corrections, {
-        caseId: (request.params as { id: number }).id,
-        idempotencyKey: request.headers['idempotency-key'] as string,
-        approvedBy: (request.body as { approvedBy: string }).approvedBy.trim(),
-      });
+      const correction = await requestCorrection(
+        pool,
+        corrections,
+        {
+          caseId: (request.params as { id: number }).id,
+          idempotencyKey: request.headers['idempotency-key'] as string,
+          approvedBy: (request.body as { approvedBy: string }).approvedBy.trim(),
+        },
+        dbBudgetMs,
+      );
       return reply.code(statusCode(correction)).send({ correction });
     },
   );
 
   app.get('/health', async () => {
-    await pool.query('SELECT 1');
+    await withDatabase((database) => database.query('SELECT 1'));
     return { status: 'ok' };
   });
 
@@ -105,9 +136,10 @@ export function buildApi(
     },
     async (request) => {
       const { status } = request.query as { status: string };
-      // O histórico vem na mesma consulta do caso, sem os dados brutos gravados na auditoria.
-      const { rows: cases } = await pool.query(
-        `WITH ${CONFIRMED}
+      return await withDatabase(async (database) => {
+        // O histórico vem na mesma consulta do caso, sem os dados brutos gravados na auditoria.
+        const { rows: cases } = await database.query(
+          `WITH ${CONFIRMED}
          SELECT c.id, c.rule, c.status, c.priority, c.payment_external_id AS "paymentId",
            c.order_external_id AS "orderId", c.exposed_cents AS "exposedCents", c.currency,
            p.refunded_cents AS "refundedCents", c.evidence, c.occurred_at AS "occurredAt",
@@ -123,29 +155,30 @@ export function buildApi(
          FROM reconciliation_cases c JOIN payments p ON p.external_id = c.payment_external_id
          LEFT JOIN confirmed ON confirmed.id = c.id
          WHERE c.status = $2
-         ORDER BY (c.priority = 'critical') DESC, c.exposed_cents DESC, c.id`,
-        [[...SETTLED], status],
-      );
-      // Cada cobrança conta uma vez, mesmo que apareça em mais de um caso.
-      const { rows: underInvestigation } = await pool.query(
-        `SELECT currency, sum(cents)::bigint AS cents FROM (
+         ORDER BY (c.priority = 'critical') DESC, c.currency, c.exposed_cents DESC, c.id`,
+          [[...SETTLED], status],
+        );
+        // Cada cobrança conta uma vez, mesmo que apareça em mais de um caso.
+        const { rows: underInvestigation } = await database.query(
+          `SELECT currency, sum(cents)::bigint AS cents FROM (
            SELECT currency, max(exposed_cents) AS cents FROM reconciliation_cases
            WHERE status IN ('open', 'investigating') GROUP BY payment_external_id, currency
          ) charges GROUP BY currency ORDER BY currency`,
-      );
-      const { rows: reconciled } = await pool.query(
-        `WITH ${CONFIRMED}
+        );
+        const { rows: reconciled } = await database.query(
+          `WITH ${CONFIRMED}
          SELECT currency, sum(cents)::bigint AS cents FROM (
            SELECT currency, max(cents) AS cents FROM confirmed
            GROUP BY payment_external_id, currency
          ) charges GROUP BY currency ORDER BY currency`,
-        [[...SETTLED]],
-      );
-      const { rows: runs } = await pool.query(
-        `SELECT finished_at AS "finishedAt", inconclusive
+          [[...SETTLED]],
+        );
+        const { rows: runs } = await database.query(
+          `SELECT finished_at AS "finishedAt", inconclusive
          FROM reconciliation_runs ORDER BY id DESC LIMIT 1`,
-      );
-      return { cases, underInvestigation, reconciled, lastRun: runs[0] ?? null };
+        );
+        return { cases, underInvestigation, reconciled, lastRun: runs[0] ?? null };
+      });
     },
   );
 
