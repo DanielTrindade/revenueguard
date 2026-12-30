@@ -1,0 +1,13 @@
+# Caminhos que nunca entram por auto-merge: definem as regras do review automático
+# ou decidem se o CI fica verde. O resto do repositório não tem dono, e a aprovação
+# do review satisfaz o ruleset. Os `scripts` dos package.json são tratados na
+# política de review, em docs/pullfrog.md.
+
+/.github/              @DanielTrindade
+AGENTS.md              @DanielTrindade
+/docs/pullfrog.md      @DanielTrindade
+vitest.config.*        @DanielTrindade
+biome.json*            @DanielTrindade
+tsconfig*.json         @DanielTrindade
+# Define quais pacotes o typecheck percorre.
+/pnpm-workspace.yaml   @DanielTrindade
