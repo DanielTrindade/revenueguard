@@ -192,24 +192,37 @@ test('a cobrança da baixa é devolvida e a outra segue paga: não abre caso', a
   expect(await caseCount()).toBe(0);
 });
 
-test('duas cobranças devolvidas e só uma registrada não passam por refletidas', async () => {
+/** A segunda cobrança devolve `amount` centavos. */
+function refundSecond(amount: number, minutes: number) {
+  const second = dataset.payments[1] as Dataset['payments'][number];
+  second.transaction_amount_refunded = amount / 100;
+  if (amount === cents()) second.status = 'refunded';
+  second.date_last_updated = at(minutes).toISOString();
+}
+
+test('as duas cobranças devolvidas sem registro abrem um único caso, na da baixa', async () => {
   chargeAgain();
   refund(cents(), 10);
-  const second = dataset.payments[1] as Dataset['payments'][number];
-  Object.assign(second, {
-    status: 'refunded',
-    transaction_amount_refunded: second.transaction_amount,
-    date_last_updated: at(10).toISOString(),
+  refundSecond(cents(), 10);
+  expect(await collect(20)).toMatchObject({
+    opened: 1,
+    inconclusive: [{ paymentId: '900900', reason: 'refund_other_charge' }],
   });
-  registerInStore(cents(), 10);
-  const summary = await collect(20);
-  expect(summary).toMatchObject({
-    opened: 0,
-    inconclusive: [
-      { paymentId: '900001', reason: 'multiple_refunds' },
-      { paymentId: '900900', reason: 'multiple_refunds' },
-    ],
-  });
+  expect((await cases()).cases).toMatchObject([{ paymentId: '900001', exposedCents: cents() }]);
+});
+
+test('o saldo da outra cobrança é descontado e fica na evidência', async () => {
+  chargeAgain();
+  refund(cents(), 10);
+  refundSecond(1_000, 10);
+  await collect(20);
+  expect((await cases()).cases).toMatchObject([
+    {
+      paymentId: '900001',
+      exposedCents: 1_000,
+      evidence: { otherPaid: [{ id: '900900', cents: cents() - 1_000 }] },
+    },
+  ]);
 });
 
 test('um novo reembolso atualiza valor, evidência e data do mesmo caso', async () => {

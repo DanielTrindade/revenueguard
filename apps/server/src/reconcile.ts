@@ -99,8 +99,10 @@ export async function reconcile(
             id: payment.externalId,
             status: payment.status,
             method: payment.method,
-            ...(refunds && { refundedCents: verdict.refundedCents }),
+            ...('refundedCents' in verdict && { refundedCents: verdict.refundedCents }),
           },
+          ...('otherPaid' in verdict &&
+            verdict.otherPaid.length > 0 && { otherPaid: verdict.otherPaid }),
           order: {
             id: order.externalId,
             status: order.status,

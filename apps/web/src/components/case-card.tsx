@@ -129,6 +129,9 @@ export function CaseCard({
             { label: 'Status', value: paymentStatusLabel(payment.status) },
             { label: 'Método', value: methodLabel(payment.method) },
             { label: dateLabel, value: formatDateTime(item.occurredAt) },
+            ...(item.evidence.otherPaid ?? []).flatMap(({ id, cents }) =>
+              amount(`Saldo pago na cobrança ${id}`, cents),
+            ),
           ]}
         />
         <Evidence

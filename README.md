@@ -45,15 +45,15 @@ O simulador cria 100 pedidos fictícios, com 3 pagos sem baixa que somam R$ 1.20
 
 ### Reembolso não refletido na loja
 
-A segunda regra (`refund_not_reflected`) abre um caso quando o Mercado Pago devolveu dinheiro e a loja ainda conta a venda como paga: pedido `processing` ou `completed`, sem o reembolso no status nem na lista de reembolsos. O valor exposto é o devolvido menos o que o pedido já registra. A regra só lê; o registro é feito pelo lojista, e a coleta seguinte encerra o caso. O simulador não traz um caso desses no conjunto de demonstração: os cenários estão nos testes (`refund-not-reflected.test.ts` e `refund.integration.test.ts`).
+A segunda regra (`refund_not_reflected`) abre um caso quando o Mercado Pago devolveu dinheiro e a loja ainda conta a venda como paga: pedido `processing` ou `completed`, sem o reembolso no status nem na lista de reembolsos. O valor exposto é o devolvido menos o que o pedido já registra e menos o saldo pago em outras cobranças do pedido. A regra só lê; o registro é feito pelo lojista, e a coleta seguinte encerra o caso. O simulador não traz um caso desses no conjunto de demonstração: os cenários estão nos testes (`refund-not-reflected.test.ts` e `refund.integration.test.ts`).
 
 Escolhas conservadoras, ainda por confirmar:
 
 - Pedido cancelado, pendente, em espera ou com falha não conta como venda paga: não há caso.
-- Se a transação do pedido não é a do pagamento reembolsado (como numa cobrança duplicada), ou o valor ou a moeda não confere, a regra devolve `inconclusive`.
-- O pedido soma os reembolsos sem dizer de qual cobrança é cada um, então o registrado é comparado com o total devolvido em todas as cobranças dele. Se não cobre o total e há outra cobrança aprovada com saldo (`other_charge_paid`) ou outro reembolso (`multiple_refunds`), a regra devolve `inconclusive`.
+- Só a cobrança que deu a baixa, com valor igual ao total do pedido, abre caso. Para as demais, como uma duplicada, a regra devolve `inconclusive` (`refund_other_charge`); pedido dividido em cobranças ou moeda diferente, `amount_mismatch`.
+- O pedido soma os reembolsos sem dizer de qual cobrança é cada um, e o registrado é descontado por inteiro da cobrança da baixa. Se o saldo de outra cobrança aprovada cobre o que falta, a regra devolve `inconclusive` (`other_charge_paid`).
 - Contestação e mediação não são tratadas como reembolso.
-- A loja tem a mesma tolerância da baixa (`SETTLEMENT_TOLERANCE_MINUTES`), contada da última atualização do pagamento, porque a data do reembolso não é coletada.
+- A loja tem a mesma tolerância da baixa (`SETTLEMENT_TOLERANCE_MINUTES`), contada da atualização mais recente entre as cobranças com reembolso, porque a data do reembolso não é coletada.
 - A leitura da lista `refunds` do pedido foi testada só no simulador, não em um WooCommerce real.
 
 ### Reconstruir o estado a partir do ledger

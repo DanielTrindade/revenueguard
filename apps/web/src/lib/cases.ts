@@ -4,6 +4,8 @@
 export type CaseEvidence = {
   payment: { id: string; status: string; method: string; refundedCents?: number };
   order: { id: string; status: string; updatedAt: string; refundedCents?: number };
+  /** Saldo de outras cobranças do pedido, já descontado do valor exposto. */
+  otherPaid?: { id: string; cents: number }[];
 };
 
 export const ATTEMPT_STATUSES = [
