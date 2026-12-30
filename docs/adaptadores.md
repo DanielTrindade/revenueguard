@@ -30,8 +30,12 @@ Fontes: [`woocommerce.ts`](../apps/server/src/adapters/woocommerce.ts), [`cycle.
 | Chamada                          | Uso                                                           |
 | -------------------------------- | ------------------------------------------------------------- |
 | `GET /wp-json/wc/v3/orders`      | Coleta.                                                       |
-| `GET /wp-json/wc/v3/orders/{id}` | Antes e depois de uma correção.                               |
+| `GET /wp-json/wc/v3/orders/{id}` | Antes de uma correção e para conferir o resultado dela.       |
 | `GET /__simulator`               | Confirma que o alvo é o simulador. Não existe no WooCommerce. |
+
+Numa correção, o pedido só é relido depois da escrita se ela for recusada ou ficar incerta. Quando o `PUT` confirma a baixa, vale a própria resposta ([`corrections.ts`](../apps/server/src/corrections.ts)).
+
+`GET /__simulator` é exceção ao [comportamento comum](#comum-a-todos): tempo limite de 5 s, uma única tentativa, sem autenticação, e qualquer falha significa que o alvo não é o simulador.
 
 Campos guardados: `id`, `status`, `currency`, `total`, `date_modified_gmt` e `transaction_id`.
 

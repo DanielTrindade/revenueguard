@@ -47,7 +47,7 @@ O tempo gasto nesse processo não foi medido.
 2. Só depois, exportar da loja os pedidos: número, status, total e identificador da transação. Nessa ordem, um pedido baixado entre as duas exportações não parece divergente.
 3. Separar os pagamentos aprovados.
 4. Ligar cada um ao pedido pela referência externa: `WC-1018` é o pedido 1018. Sem referência, anotar como pendente de explicação, sem adivinhar o pedido.
-5. Conferir se o pedido tem baixa. Se não tem, conferir se o valor e a moeda batem.
+5. Conferir se o pedido tem baixa. Se não tem, conferir se o valor e a moeda batem. Um pedido cancelado que guarda a transação deste mesmo pagamento já teve a baixa e não é listado ([`cancelled_after_settlement`](../apps/server/src/domain/paid-without-settlement.ts)).
 6. Listar os pagos sem baixa, com os cancelados primeiro e depois do maior para o menor valor.
 7. Conferir que os totais fecham.
 
