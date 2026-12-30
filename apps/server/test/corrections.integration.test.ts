@@ -26,6 +26,9 @@ let corrections: CorrectionConfig;
 
 /** Falhas na próxima escrita. `lost_*` derruba a conexão antes ou depois do efeito. */
 let fault: 'lost_before' | 'lost_after' | 'slow' | 'late' | 'rejected' | 'redirect' | undefined;
+/** A loja deixa de se identificar como simulador depois de lido o pedido. */
+let swapAfterRead: boolean;
+let swapped: boolean;
 let requests: number;
 let redirectTo: string;
 let settledElsewhere: boolean;
@@ -56,6 +59,8 @@ beforeEach(async () => {
   requests = 0;
   settledElsewhere = false;
   readsDown = false;
+  swapAfterRead = false;
+  swapped = false;
   dataset = createDataset(now);
   simulator = buildSimulator({
     dataset,
@@ -67,6 +72,8 @@ beforeEach(async () => {
     requests++;
   });
   simulator.addHook('preHandler', async (request, reply) => {
+    if (swapped && request.url === '/__simulator') return reply.send({ simulator: 'outra-loja' });
+    if (swapAfterRead && request.url === '/wp-json/wc/v3/orders/1018') swapped = true;
     if (request.method === 'GET' && readsDown && request.url.startsWith('/wp-json/')) {
       return reply.code(401).send({});
     }
@@ -367,7 +374,7 @@ test('efeito que chega depois do timeout é registrado como aplicado', async () 
   const { rows } = await pool.query(
     'SELECT extract(epoch FROM settle_after - requested_at) AS seconds FROM resolution_audit',
   );
-  expect(Number(rows[0].seconds)).toBeGreaterThanOrEqual(60.1);
+  expect(Number(rows[0].seconds)).toBeGreaterThanOrEqual(65.1);
 
   await vi.waitFor(() => expect(order(1018).status).toBe('processing'), { timeout: 3000 });
   fault = undefined;
@@ -572,6 +579,28 @@ test('loja que não se identifica como simulador é recusada antes de escrever',
   expect(requests).toEqual(['GET /__simulator']);
   await target.close();
   await store.close();
+});
+
+test('alvo trocado entre a primeira identificação e a escrita não é escrito', async () => {
+  const id = await caseOf(1018);
+  swapAfterRead = true;
+  expect(await correct(id, 'chave-0001')).toMatchObject({
+    code: 403,
+    status: 'refused',
+    reason: 'target_not_simulator',
+    before: { order: { status: 'pending' } },
+    after: null,
+  });
+  expect(writes).toBe(0);
+  expect(order(1018).status).toBe('pending');
+  expect((await audit())[0]?.finished_at).not.toBeNull();
+
+  // Nem o caso nem o pedido ficam travados.
+  swapAfterRead = false;
+  swapped = false;
+  expect(await correct(id, 'chave-0001')).toMatchObject({ status: 'refused' });
+  expect(await correct(id, 'chave-0002')).toMatchObject({ status: 'applied' });
+  expect(writes).toBe(1);
 });
 
 test('endereço fora da máquina é recusado sem nenhuma chamada', async () => {

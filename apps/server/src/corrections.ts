@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { fetchPayment, type MercadoPagoConfig } from './adapters/mercado-pago.ts';
 import {
   fetchOrder,
+  IDENTIFY_TIMEOUT_MS,
   isSimulator,
   markOrderPaid,
   type OrderWithTransaction,
@@ -177,8 +178,15 @@ async function attempt(
 
   // `before` e o prazo gravados antes de escrever: sem eles, é certo que nada saiu.
   const writeTimeoutMs = config.writeTimeoutMs ?? WRITE_TIMEOUT_MS;
-  const settleInMs = writeTimeoutMs + (config.settleMarginMs ?? SETTLE_MARGIN_MS);
+  // O prazo começa a contar aqui, então inclui a identificação feita antes do envio.
+  const settleInMs =
+    IDENTIFY_TIMEOUT_MS + writeTimeoutMs + (config.settleMarginMs ?? SETTLE_MARGIN_MS);
   await save(client, id, 'pending', null, { before, settleInMs });
+
+  // As leituras podem demorar, e o endereço pode ter passado a apontar para outra loja.
+  if (!(await isSimulator(config.woocommerce))) {
+    return await save(client, id, 'refused', 'target_not_simulator');
+  }
 
   let rejected = false;
   try {

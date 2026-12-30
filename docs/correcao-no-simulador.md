@@ -28,8 +28,9 @@ prazo do envio tiver passado. Nova escrita exige chave nova.
 - No máximo uma tentativa `pending` ou `uncertain` por pedido, mesmo com mais de um caso nele.
 - Trava consultiva de sessão por pedido durante a tentativa. Se o processo cair, a conexão fecha e a
   trava é liberada; um `pending` encontrado com a trava em mãos está órfão. A trava não expira.
-- Junto com o envio, grava-se `settle_after`: timeout de escrita (10 s) mais margem (60 s). Antes
-  disso, a tentativa sem baixa fica em aberto e o pedido não aceita outra escrita.
+- Antes do envio, grava-se `settle_after`: identificação do simulador (5 s), timeout de escrita
+  (10 s) e margem (60 s). Antes disso, a tentativa sem baixa fica em aberto e o pedido não aceita
+  outra escrita.
 - Uma baixa só é da tentativa se o `transaction_id` do pedido for o pagamento dela. Senão, ela
   termina `already_settled` com o motivo `settled_by_other_transaction`.
 
@@ -46,7 +47,8 @@ durante chamadas HTTP.
 5. Reserva a chave (`pending`).
 6. Exige caso aberto ou em investigação; lê pagamento e pedido atuais; aplica a regra pura.
 7. Grava `before` e `settle_after` (antes de escrever).
-8. Uma única escrita, sem nova tentativa e sem seguir redirecionamento.
+8. Identifica o simulador de novo. Falhou: `refused` (`target_not_simulator`), nada é escrito.
+   Passou: uma única escrita, sem nova tentativa e sem seguir redirecionamento.
 9. Sucesso com a transação deste pagamento: `applied` com `after`. Qualquer outra resposta: `uncertain`, relê o pedido e, se houver
    baixa, `applied`; se a loja rejeitou (4xx) e não há baixa, `failed`; senão continua `uncertain`.
 
@@ -54,7 +56,7 @@ O caso não muda aqui. Quem o resolve é o ciclo seguinte, ao coletar o pedido c
 
 ## Trava do alvo
 
-Todas precisam passar; o padrão é recusar.
+Todas precisam passar; o padrão é recusar. A última é repetida logo antes da escrita.
 
 1. `CORRECTIONS_TARGET=simulator`.
 2. `WOOCOMMERCE_URL` aponta para a própria máquina.
@@ -65,6 +67,7 @@ Todas precisam passar; o padrão é recusar.
 | Falha                                 | Resultado                                             |
 | ------------------------------------- | ----------------------------------------------------- |
 | Loja ou PSP fora antes de escrever    | `failed`, nada escrito                                |
+| Alvo deixa de ser o simulador         | `refused`, nada escrito; outra chave pode tentar      |
 | Timeout ou resposta perdida           | `uncertain`; releitura antes de qualquer nova escrita |
 | Queda antes de `before`               | `pending` órfão, concluído como `failed`              |
 | Queda depois da escrita               | `pending` órfão, concluído pela releitura             |

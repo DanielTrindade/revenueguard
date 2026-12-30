@@ -19,6 +19,7 @@ export type OrderWithTransaction = Order & { transactionId: string };
 const PER_PAGE = 100;
 
 export const WRITE_TIMEOUT_MS = 10_000;
+export const IDENTIFY_TIMEOUT_MS = 5_000;
 
 /** A loja respondeu e rejeitou a escrita (4xx). */
 export class WriteRejectedError extends Error {}
@@ -30,7 +31,7 @@ export async function isSimulator(config: WooCommerceConfig): Promise<boolean> {
   try {
     const response = await fetch(new URL('/__simulator', config.url), {
       redirect: 'error',
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(IDENTIFY_TIMEOUT_MS),
     });
     const body = (await response.json()) as { simulator?: unknown };
     return response.ok && body.simulator === 'revenueguard';
