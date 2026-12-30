@@ -55,7 +55,7 @@ O navegador não chama a API: a chamada sai do servidor do painel. O painel só 
 
 A chave de idempotência vem do histórico gravado: clique duplo, recarga, voltar ou nova consulta após resposta perdida repetem a mesma, e só uma recusa ou falha leva a outra. Em "Resultado incerto", use "Consultar novamente". Caso com evidência desatualizada, reembolso parcial ou correção já aplicada mostra o motivo no lugar da ação.
 
-O **valor reconciliado** soma, por moeda, só os casos em que a coleta confirmou a baixa de uma correção aplicada. Caso resolvido por outro caminho não entra, e o valor não é receita recuperada.
+O **valor reconciliado** soma, por moeda, só os casos em que a coleta confirmou a baixa de uma correção aplicada. Para contar, a transação do pedido coletado precisa ser o pagamento do caso e a cobrança não pode ter caso ativo; reembolso reduz o valor. Caso resolvido por outro caminho não entra, e o valor não é receita recuperada.
 
 ### Pedir uma correção pela API
 

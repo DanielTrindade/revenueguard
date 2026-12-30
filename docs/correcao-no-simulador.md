@@ -107,6 +107,7 @@ chave antiga e só recebe o resultado já registrado.
 | Situação                                      | Tela                                   | Ação oferecida      |
 | --------------------------------------------- | -------------------------------------- | ------------------- |
 | Envio em curso, ou `correction_in_progress`   | em andamento                           | consultar de novo   |
+| Histórico com `correction_in_progress`        | recusada, com o motivo                 | nova tentativa      |
 | Tentativa `pending`                           | em andamento                           | consultar de novo   |
 | `applied`, caso aberto                        | aplicada, aguardando a coleta          | nenhuma             |
 | `applied`, caso resolvido por `order_settled` | confirmada                             | nenhuma             |
@@ -123,9 +124,14 @@ correção já foi aplicada ou quando outro caso visível do mesmo pedido tem te
 
 ### Reconciliado
 
-Caso `resolved` por `order_settled` com uma tentativa `applied`: só aí a coleta confirmou a baixa
-feita pela correção. Soma por moeda, contando cada cobrança uma vez. Resolvido sem tentativa
-`applied` não é atribuído à correção.
+Só conta o caso `resolved` por `order_settled` com uma tentativa `applied` quando, na última coleta:
+
+- o pedido tem baixa e a transação dele é o pagamento do caso;
+- o pagamento segue aprovado, e o valor contado não passa do líquido de reembolso;
+- a cobrança não tem caso aberto ou em investigação.
+
+Soma por moeda, contando cada cobrança uma vez. A migração 005 guarda a transação do pedido e
+refaz a coleta dos pedidos; pedido fora da janela inicial de 30 dias fica sem ela e não conta.
 
 ### Leitura
 

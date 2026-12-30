@@ -8,7 +8,7 @@ Brief completo: `docs/revenueguard.md`. Consulte a seção pertinente antes de m
 
 - `apps/simulator`: imita WooCommerce e Mercado Pago com dados fictícios e gabarito.
 - `apps/server`: coleta, ledger, regras, worker e API. As regras em `src/domain` são funções puras, sem banco nem rede.
-- `apps/web`: painel só de leitura; lê `GET /cases` da API no servidor.
+- `apps/web`: painel; o servidor dele lê `GET /cases` e envia a correção aprovada a `POST /cases/:id/corrections`. O navegador não chama a API.
 
 Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js com shadcn/ui, PostgreSQL (também como fila no MVP, sem RabbitMQ), Vitest, Biome, pnpm, Node 24.
 
