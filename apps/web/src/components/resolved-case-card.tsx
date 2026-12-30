@@ -13,7 +13,7 @@ export function ResolvedCaseCard({ item }: { item: ExceptionCase }) {
   return (
     <Card className="wrap-anywhere">
       <CardHeader className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-40 flex-1">
+        <div className="min-w-32 flex-1">
           <CardTitle>
             <h3>Pedido {item.orderId}</h3>
           </CardTitle>
@@ -23,7 +23,11 @@ export function ResolvedCaseCard({ item }: { item: ExceptionCase }) {
           <span className="font-semibold text-lg tabular-nums">
             {formatMoney(item.exposedCents, item.currency)}
           </span>
-          <Badge variant={attribution(item) === 'reconciled' ? 'secondary' : 'outline'}>
+          {/* No celular o selo longo quebra, para o valor continuar ao lado do título. */}
+          <Badge
+            variant={attribution(item) === 'reconciled' ? 'secondary' : 'outline'}
+            className="h-auto max-w-36 whitespace-normal text-right sm:max-w-none"
+          >
             {label}
           </Badge>
         </div>

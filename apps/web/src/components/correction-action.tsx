@@ -64,7 +64,7 @@ function describe(outcome: Outcome, appliedState: AttemptState) {
 }
 
 /** Botões com ID ou valor longo quebram a linha em vez de passar da borda. */
-const WRAPPING = 'h-auto min-h-8 max-w-full whitespace-normal py-1 wrap-anywhere';
+const WRAPPING = 'h-auto min-h-8 min-w-0 max-w-full shrink whitespace-normal py-1 wrap-anywhere';
 
 /**
  * Ação de um caso: pede a confirmação e envia pelo servidor do painel. Com `consult`, só reenvia a
@@ -101,6 +101,8 @@ export function CorrectionAction({
   const [sent, setSent] = useState<{ input: CorrectionInput; outcome?: Outcome }>();
   const [pending, startTransition] = useTransition();
   const sending = useRef(false);
+  /** O diálogo fechou por envio. A resposta pode chegar antes de ele terminar de fechar. */
+  const submitted = useRef(false);
   const status = useRef<HTMLDivElement>(null);
 
   function send(input: CorrectionInput) {
@@ -114,7 +116,16 @@ export function CorrectionAction({
       setSent({ input, outcome });
       // O aviso continua visível mesmo que o caso saia da lista.
       const { state, detail } = describe(outcome, appliedState);
-      toast(`Pedido ${orderId}: ${state}. ${detail}`);
+      // Em caso já resolvido, só o cartão redesenhado sabe se a coleta confirma a baixa.
+      const neutral =
+        appliedState !== 'applied_waiting' &&
+        outcome.kind === 'recorded' &&
+        outcome.status === 'applied';
+      toast(
+        neutral
+          ? `Pedido ${orderId}: a tentativa foi concluída como aplicada. Veja o cartão.`
+          : `Pedido ${orderId}: ${state}. ${detail}`,
+      );
       status.current?.focus();
     });
   }
@@ -169,6 +180,7 @@ export function CorrectionAction({
         <AlertDialog
           open={open}
           onOpenChange={(next) => {
+            if (next) submitted.current = false;
             setOpen(next);
             setInvalid(false);
           }}
@@ -177,7 +189,7 @@ export function CorrectionAction({
             Dar baixa no pedido {orderId}
           </AlertDialogTrigger>
           <AlertDialogContent
-            finalFocus={() => (sending.current ? status.current : true)}
+            finalFocus={() => (submitted.current ? status.current : true)}
             className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto wrap-anywhere"
           >
             <form
@@ -188,6 +200,7 @@ export function CorrectionAction({
                 const approvedBy = name.trim();
                 setInvalid(!approvedBy);
                 if (!approvedBy) return;
+                submitted.current = true;
                 setOpen(false);
                 send({ caseId, key: attemptKey, approvedBy });
               }}

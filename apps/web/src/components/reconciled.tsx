@@ -1,4 +1,5 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { TotalTitle } from '@/components/total-title';
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import type { Amount } from '@/lib/cases';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -12,10 +13,10 @@ export function Reconciled({ amounts }: { amounts: Amount[] }) {
       className={cn('grid gap-3', amounts.length > 1 && 'sm:grid-cols-2')}
     >
       {amounts.map(({ currency, cents }) => (
-        <Card key={currency} className="min-w-0 wrap-anywhere">
+        <Card key={currency} className="min-w-0">
           <CardHeader>
             <CardDescription>Valor reconciliado ({currency})</CardDescription>
-            <CardTitle className="text-3xl tabular-nums">{formatMoney(cents, currency)}</CardTitle>
+            <TotalTitle>{formatMoney(cents, currency)}</TotalTitle>
           </CardHeader>
           <CardContent className="text-muted-foreground">
             Baixas feitas pela correção e confirmadas pela coleta, contando cada cobrança uma vez.
