@@ -55,7 +55,8 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
     return order ?? reply.code(404).send({ code: 'woocommerce_rest_shop_order_invalid_id' });
   });
 
-  // Única escrita: `set_paid`, que como no WooCommerce não age em pedido que já teve baixa.
+  // Única escrita: `set_paid`, que não age em pedido que já teve baixa, nem no cancelado depois
+  // dela. Difere de um WooCommerce real: docs/correcao-no-simulador.md.
   app.put('/wp-json/wc/v3/orders/:id', async (request, reply) => {
     if (request.headers.authorization !== basic) {
       return reply.code(401).send({ code: 'woocommerce_rest_cannot_edit' });
@@ -66,7 +67,8 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
     if (body?.set_paid !== true || typeof body.transaction_id !== 'string') {
       return reply.code(400).send({ code: 'rest_invalid_param' });
     }
-    if (['pending', 'on-hold', 'failed', 'cancelled'].includes(order.status)) {
+    const neverSettled = order.status === 'cancelled' && !order.transaction_id;
+    if (neverSettled || ['pending', 'on-hold', 'failed'].includes(order.status)) {
       const now = new Date().toISOString().slice(0, 19);
       order.status = 'processing';
       order.transaction_id = body.transaction_id;

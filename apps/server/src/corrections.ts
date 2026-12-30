@@ -5,14 +5,13 @@ import {
   IDENTIFY_TIMEOUT_MS,
   isSimulator,
   markOrderPaid,
-  type OrderWithTransaction,
   type WooCommerceConfig,
   WRITE_TIMEOUT_MS,
   WriteRejectedError,
 } from './adapters/woocommerce.ts';
 import { connectWithin, REQUEST_DB_BUDGET_MS, type Session } from './db/pool.ts';
 import { checkCorrection } from './domain/correction.ts';
-import { SETTLED } from './domain/paid-without-settlement.ts';
+import { cancelledAfterSettlement, SETTLED } from './domain/paid-without-settlement.ts';
 import type { Order, Payment } from './domain/types.ts';
 
 // Estados, travas e falhas: docs/correcao-no-simulador.md.
@@ -191,7 +190,9 @@ async function attempt(
     return await save(client, id, 'refused', 'target_not_simulator');
   }
 
-  let rejected = false;
+  // Recusa explícita: a loja respondeu e não aplicou. Diferente da resposta perdida, é certo que a
+  // escrita não teve efeito, e uma baixa lida depois não é desta tentativa.
+  let refused = false;
   try {
     const order = await markOrderPaid(
       config.woocommerce,
@@ -202,18 +203,25 @@ async function attempt(
     if (SETTLED.has(order.status)) {
       return await conclude(client, id, order, item.paymentId, null);
     }
+    // Aceitou o pedido HTTP, mas não reativou.
+    refused = order.status === 'cancelled';
   } catch (error) {
-    rejected = error instanceof WriteRejectedError;
+    refused = error instanceof WriteRejectedError;
+  }
+
+  if (refused) {
+    const order = await fetchOrder(config.woocommerce, item.orderId).catch(() => undefined);
+    const status = order && SETTLED.has(order.status) ? 'already_settled' : 'failed';
+    return await save(client, id, status, 'write_rejected', order ? { after: { order } } : {});
   }
 
   // Resultado não confirmado pela escrita: registra a dúvida e consulta o pedido.
   const uncertain = await save(client, id, 'uncertain', 'write_unconfirmed');
   const order = await fetchOrder(config.woocommerce, item.orderId).catch(() => undefined);
   if (!order) return uncertain;
-  if (SETTLED.has(order.status)) {
+  if (tookEffect(order, before.order, item.paymentId)) {
     return await conclude(client, id, order, item.paymentId, 'confirmed_by_read');
   }
-  if (rejected) return await save(client, id, 'failed', 'write_rejected', { after: { order } });
   // A escrita ainda pode estar a caminho; a próxima solicitação relê antes de concluir.
   return uncertain;
 }
@@ -238,13 +246,22 @@ async function settleUnfinished(client: Session, config: CorrectionConfig, order
     }
     const order = await fetchOrder(config.woocommerce, orderId).catch(() => undefined);
     if (!order) continue;
-    if (SETTLED.has(order.status)) {
-      const paymentId = row.before.payment.externalId;
+    const paymentId = row.before.payment.externalId;
+    if (tookEffect(order, row.before.order, paymentId)) {
       await conclude(client, row.id, order, paymentId, 'confirmed_by_read');
     } else if (row.expired) {
       await save(client, row.id, 'failed', 'not_applied', { after: { order } });
     }
   }
+}
+
+/**
+ * O pedido mostra uma baixa: status pago, ou cancelado depois dela, com a transação deste pagamento
+ * que não estava lá antes da escrita.
+ */
+function tookEffect(order: Order, before: Order, paymentId: string) {
+  if (SETTLED.has(order.status)) return true;
+  return cancelledAfterSettlement(order, paymentId) && before.transactionId !== paymentId;
 }
 
 /**
@@ -254,7 +271,7 @@ async function settleUnfinished(client: Session, config: CorrectionConfig, order
 async function conclude(
   client: Session,
   id: number,
-  order: OrderWithTransaction,
+  order: Order,
   paymentId: string,
   reason: 'confirmed_by_read' | null,
 ) {

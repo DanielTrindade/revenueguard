@@ -27,11 +27,11 @@ Um **alerta** é um caso aberto para a cobrança em qualquer momento, mesmo que 
 
 São 30 cenários e 33 cobranças: 15 divergências, 12 sem problema e 6 ambíguas.
 
-| Métrica   | Conta                                                       | Resultado   |
-| --------- | ----------------------------------------------------------- | ----------- |
-| Precisão  | alertas em divergências ÷ alertas em cobranças não ambíguas | 13/14 (93%) |
-| Cobertura | divergências com alerta ÷ todas as divergências conhecidas  | 13/15 (87%) |
-| Ambíguos  | alertas em cobranças ambíguas, fora das duas contas acima   | 0/6         |
+| Métrica   | Conta                                                       | Resultado    |
+| --------- | ----------------------------------------------------------- | ------------ |
+| Precisão  | alertas em divergências ÷ alertas em cobranças não ambíguas | 13/13 (100%) |
+| Cobertura | divergências com alerta ÷ todas as divergências conhecidas  | 13/15 (87%)  |
+| Ambíguos  | alertas em cobranças ambíguas, fora das duas contas acima   | 0/6          |
 
 Repetir o ciclo sobre os mesmos dados não cria nem altera evento, pedido, pagamento ou caso. Só `reconciliation_runs`, o histórico de execuções, ganha uma linha.
 
@@ -39,7 +39,13 @@ Repetir o ciclo sobre os mesmos dados não cria nem altera evento, pedido, pagam
 
 **Pedido pago em duas partes** (as duas divergências sem alerta). Duas cobranças aprovadas, de R$ 120,00 e R$ 100,00, para um pedido pendente de R$ 220,00. A regra compara cada pagamento sozinho com o total e devolve `inconclusive` (`amount_mismatch`) para as duas. O dinheiro está confirmado e ninguém é alertado; o par aparece apenas entre os inconclusivos da última verificação. Que lojas deste perfil recebam um pedido em duas cobranças é hipótese a confirmar.
 
-**Cancelamento depois da baixa** (o único alerta falso). O pedido recebe a baixa (`processing`) e a loja o cancela depois, com o pagamento ainda aprovado. A regra olha só o status atual e abre um caso **crítico** de pago sem baixa, embora a baixa tenha acontecido. O valor entra no valor sob investigação. Pela leitura do código, a correção também não barra esse caso: aprovar a baixa no simulador reativaria um pedido cancelado. Pode haver um reembolso pendente, mas isso é outro problema, que esta regra não nomeia.
+## Cancelamento depois da baixa
+
+O pedido recebe a baixa (`processing`) e a loja o cancela depois, com o pagamento ainda aprovado. O pedido cancelado que guarda a transação do próprio pagamento já recebeu a baixa: a regra não abre caso, encerra o que estiver aberto (`cancelled_after_settlement`) e a correção recusa reativá-lo. Era o único alerta falso da medição anterior, que tinha precisão de 13/14 (93%).
+
+Isso depende de a loja manter a transação ao cancelar, como o simulador faz. **Falta confirmar em uma loja WooCommerce real**, nos dois sentidos: se ela apaga a transação, o alerta falso volta; se o plugin de pagamento grava a transação antes da baixa, um pedido pago e cancelado sem baixa deixaria de ser apontado. Sem a transação, ou com a de outra cobrança, o caso continua crítico; com a de outra cobrança, a correção também recusa. Pode haver um reembolso pendente, mas isso é outro problema, que esta regra não nomeia.
+
+100% de precisão vale só para os cenários desta lista.
 
 ## Observação sobre cobrança em duplicidade
 
@@ -62,7 +68,7 @@ Com duas cobranças do valor cheio e o pedido pendente, abrem-se dois casos, e a
 | divergência  | versão antiga (pendente) do pagamento chega depois            | caso continua aberto                |
 | divergência  | duas cobranças do valor cheio e depois uma só baixa           | dois casos, ambos resolvidos        |
 | divergência  | pedido pago em duas partes que somam o total                  | **sem alerta** (`amount_mismatch`)  |
-| sem problema | loja cancela o pedido depois da baixa                         | **caso falso, crítico**             |
+| sem problema | loja cancela o pedido depois da baixa                         | sem caso                            |
 | sem problema | baixa chega dentro da tolerância                              | sem caso                            |
 | sem problema | Pix ainda não pago                                            | sem caso                            |
 | sem problema | boleto vencido e pedido cancelado                             | sem caso                            |

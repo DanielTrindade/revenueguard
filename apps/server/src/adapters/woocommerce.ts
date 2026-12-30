@@ -13,9 +13,6 @@ type RawOrder = {
   transaction_id?: string;
 };
 
-/** Leitura de um pedido só, com a transação que lhe deu baixa (vazia se não houver). */
-export type OrderWithTransaction = Order & { transactionId: string };
-
 const PER_PAGE = 100;
 
 export const WRITE_TIMEOUT_MS = 10_000;
@@ -40,12 +37,9 @@ export async function isSimulator(config: WooCommerceConfig): Promise<boolean> {
   }
 }
 
-export async function fetchOrder(
-  config: WooCommerceConfig,
-  id: string,
-): Promise<OrderWithTransaction> {
+export async function fetchOrder(config: WooCommerceConfig, id: string): Promise<Order> {
   const url = new URL(`/wp-json/wc/v3/orders/${encodeURIComponent(id)}`, config.url);
-  return toOrderWithTransaction((await getJson(url, authorization(config))) as RawOrder);
+  return toOrder((await getJson(url, authorization(config))) as RawOrder);
 }
 
 /**
@@ -57,7 +51,7 @@ export async function markOrderPaid(
   id: string,
   transactionId: string,
   timeoutMs = WRITE_TIMEOUT_MS,
-): Promise<OrderWithTransaction> {
+): Promise<Order> {
   const response = await fetch(
     new URL(`/wp-json/wc/v3/orders/${encodeURIComponent(id)}`, config.url),
     {
@@ -78,11 +72,7 @@ export async function markOrderPaid(
     if (response.status < 500) throw new WriteRejectedError(message);
     throw new Error(message);
   }
-  return toOrderWithTransaction((await response.json()) as RawOrder);
-}
-
-function toOrderWithTransaction(raw: RawOrder): OrderWithTransaction {
-  return { ...toOrder(raw), transactionId: raw.transaction_id ?? '' };
+  return toOrder((await response.json()) as RawOrder);
 }
 
 function authorization({ consumerKey, consumerSecret }: WooCommerceConfig): string {
@@ -92,12 +82,9 @@ function authorization({ consumerKey, consumerSecret }: WooCommerceConfig): stri
 /**
  * Ordena por ID, que não muda: um pedido alterado durante a paginação não desloca os demais.
  */
-export async function fetchOrders(
-  config: WooCommerceConfig,
-  since: Date,
-): Promise<OrderWithTransaction[]> {
+export async function fetchOrders(config: WooCommerceConfig, since: Date): Promise<Order[]> {
   const credentials = authorization(config);
-  const orders: OrderWithTransaction[] = [];
+  const orders: Order[] = [];
   for (let page = 1; ; page++) {
     const url = new URL('/wp-json/wc/v3/orders', config.url);
     url.search = new URLSearchParams({
@@ -110,7 +97,7 @@ export async function fetchOrders(
     }).toString();
     const batch = (await getJson(url, credentials)) as RawOrder[];
     if (!Array.isArray(batch)) throw new Error('WooCommerce: resposta inesperada em orders');
-    orders.push(...batch.map(toOrderWithTransaction));
+    orders.push(...batch.map(toOrder));
     if (batch.length < PER_PAGE) return orders;
   }
 }
@@ -123,6 +110,8 @@ function toOrder(raw: RawOrder): Order {
     currency: raw.currency,
     totalCents: toCents(raw.total),
     updatedAt: parseDate(`${raw.date_modified_gmt}Z`),
+    // A ordem das chaves entra no hash do ledger: mudá-la regrava como novo todo pedido relido.
+    transactionId: raw.transaction_id ?? '',
   };
 }
 
