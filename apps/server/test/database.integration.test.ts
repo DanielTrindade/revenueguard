@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, createServer, type Socket } from 'node:net';
 import { buildSimulator, createDataset } from '@revenueguard/simulator';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -130,6 +130,21 @@ test('com o banco fora, a API responde erro e depois volta sem reiniciar', async
   expect((await api.inject({ url: '/cases' })).statusCode).toBe(200);
   expect(logged.mock.calls.map((call) => String(call[0])).join()).toContain('request_failed');
   expectLogWithoutSecrets();
+});
+
+test('banco que não responde à conexão vira erro em vez de espera sem fim', async () => {
+  const sockets: Socket[] = [];
+  const silent = createServer((socket) => sockets.push(socket));
+  await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+  const { port } = silent.address() as AddressInfo;
+  const stuck = createPool(`postgres://u:p@127.0.0.1:${port}/x`, { connectTimeoutMs: 200 });
+  try {
+    await expect(stuck.query('SELECT 1')).rejects.toThrow('timeout');
+  } finally {
+    await stuck.end();
+    for (const socket of sockets) socket.destroy();
+    silent.close();
+  }
 });
 
 test('quedas durante a coleta não esgotam as conexões nem deixam a trava presa', async () => {

@@ -7,8 +7,21 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (value) => {
   return number;
 });
 
-export function createPool(connectionString: string): pg.Pool {
-  const pool = new pg.Pool({ connectionString, max: 5 });
+/**
+ * Sem limite, conectar a um banco fora do ar pode esperar minutos pelo sistema operacional. Vale
+ * também para a espera por uma conexão livre do pool.
+ */
+const CONNECT_TIMEOUT_MS = 10_000;
+
+export function createPool(
+  connectionString: string,
+  { connectTimeoutMs = CONNECT_TIMEOUT_MS }: { connectTimeoutMs?: number } = {},
+): pg.Pool {
+  const pool = new pg.Pool({
+    connectionString,
+    max: 5,
+    connectionTimeoutMillis: connectTimeoutMs,
+  });
   // Sem ouvinte, o `error` de uma conexão derrubada encerra o processo. O pool só ouve as ociosas,
   // daí um ouvinte em cada conexão; o do pool fica vazio para não registrar a mesma queda duas vezes.
   pool.on('connect', (client) => client.on('error', logConnectionLost));
