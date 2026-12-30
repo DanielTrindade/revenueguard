@@ -617,6 +617,24 @@ test('escrita sem resposta, aplicada e depois cancelada, não vira not_applied',
   expect(writes).toBe(1);
 });
 
+test('transação gravada antes da escrita perdida não prova que ela teve efeito', async () => {
+  const id = await caseOf(1018);
+  order(1018).transaction_id = '900018';
+  fault = 'lost_before';
+  expect(await correct(id, 'chave-0001')).toMatchObject({
+    status: 'uncertain',
+    before: { order: { status: 'pending', transactionId: '900018' } },
+  });
+  order(1018).status = 'cancelled';
+  fault = undefined;
+  await expireSettleWindow();
+  expect(await correct(id, 'chave-0001')).toMatchObject({
+    status: 'failed',
+    reason: 'not_applied',
+  });
+  expect(writes).toBe(1);
+});
+
 test('sem configuração de simulador, recusa sem tocar na loja', async () => {
   const id = await caseOf(1018);
   const disabled = buildApi(pool);

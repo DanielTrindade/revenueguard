@@ -109,8 +109,9 @@ function toOrder(raw: RawOrder): Order {
     status: raw.status,
     currency: raw.currency,
     totalCents: toCents(raw.total),
-    transactionId: raw.transaction_id ?? '',
     updatedAt: parseDate(`${raw.date_modified_gmt}Z`),
+    // A ordem das chaves entra no hash do ledger: mudá-la regrava como novo todo pedido relido.
+    transactionId: raw.transaction_id ?? '',
   };
 }
 
