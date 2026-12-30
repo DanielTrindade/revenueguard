@@ -24,7 +24,8 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
           disableTransitionOnChange
         >
           <TooltipProvider>{children}</TooltipProvider>
-          <Toaster />
+          {/* O Sonner traz a própria fonte; o aviso segue a do painel. */}
+          <Toaster toastOptions={{ classNames: { toast: 'cn-toast font-sans!' } }} />
         </ThemeProvider>
       </body>
     </html>

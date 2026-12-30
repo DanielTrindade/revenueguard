@@ -91,9 +91,12 @@ function authorization({ consumerKey, consumerSecret }: WooCommerceConfig): stri
 /**
  * Ordena por ID, que não muda: um pedido alterado durante a paginação não desloca os demais.
  */
-export async function fetchOrders(config: WooCommerceConfig, since: Date): Promise<Order[]> {
+export async function fetchOrders(
+  config: WooCommerceConfig,
+  since: Date,
+): Promise<OrderWithTransaction[]> {
   const credentials = authorization(config);
-  const orders: Order[] = [];
+  const orders: OrderWithTransaction[] = [];
   for (let page = 1; ; page++) {
     const url = new URL('/wp-json/wc/v3/orders', config.url);
     url.search = new URLSearchParams({
@@ -106,7 +109,7 @@ export async function fetchOrders(config: WooCommerceConfig, since: Date): Promi
     }).toString();
     const batch = (await getJson(url, credentials)) as RawOrder[];
     if (!Array.isArray(batch)) throw new Error('WooCommerce: resposta inesperada em orders');
-    orders.push(...batch.map(toOrder));
+    orders.push(...batch.map(toOrderWithTransaction));
     if (batch.length < PER_PAGE) return orders;
   }
 }

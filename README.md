@@ -2,7 +2,7 @@
 
 Conciliação de receita para pequenos e-commerces. Compara pedidos, pagamentos do PSP e mídia paga (Meta e Google), prioriza as divergências pelo valor envolvido e comprova quando foram corrigidas.
 
-> **Status:** a primeira regra, "pago sem baixa", funciona de ponta a ponta com dados fictícios. O painel lista os casos abertos e em investigação, só para leitura. A correção aprovada existe só pela API e só contra o simulador; não há login.
+> **Status:** a primeira regra, "pago sem baixa", funciona de ponta a ponta com dados fictícios. Pelo painel, dá para aprovar a correção de um caso, acompanhar o resultado e ver os casos resolvidos. A correção só existe contra o simulador; não há login, e o nome de quem aprova é declarado.
 
 O escopo, a arquitetura e as métricas estão no [brief do projeto](docs/revenueguard.md).
 
@@ -39,13 +39,27 @@ pnpm api             # em outro terminal
 pnpm dev             # em outro terminal; abra http://127.0.0.1:3000
 ```
 
-O painel mostra o valor sob investigação, os casos na ordem em que devem ser tratados, as evidências de cada um e a última verificação, com os pagamentos inconclusivos. Ele lê `GET /cases` (abertos e em investigação) a cada acesso, na porta `API_PORT` (4000), e não se atualiza sozinho: recarregue a página. As datas aparecem no fuso `America/Sao_Paulo`. A resposta bruta está em `curl http://127.0.0.1:4000/cases`.
+O painel mostra o valor sob investigação, os casos na ordem em que devem ser tratados, as evidências de cada um e a última verificação, com os pagamentos inconclusivos. Ele lê `GET /cases` a cada acesso, na porta `API_PORT` (4000), e não se atualiza sozinho: recarregue a página. As datas aparecem no fuso `America/Sao_Paulo`. A resposta bruta está em `curl http://127.0.0.1:4000/cases`.
 
 O simulador cria 100 pedidos fictícios, com 3 pagos sem baixa que somam R$ 1.200,00, um deles já cancelado. Sem `--once`, o worker repete a cada 3 minutos.
 
-### Pedir uma correção
+### Aprovar uma correção pelo painel
 
-Com o fluxo acima em execução, pegue o `id` de um caso em `GET /cases` e peça a baixa:
+Com o fluxo acima em execução:
+
+1. Em um caso de **Pendentes**, clique em "Dar baixa no pedido", confira pedido e valor, informe seu nome e aprove. O caso passa a "Aplicada, aguardando a coleta".
+2. Rode `pnpm worker --once` e recarregue a página.
+3. O caso aparece em **Resolvidos**, com quem aprovou, quando, o resultado e o status do pedido antes e depois.
+
+O navegador não chama a API: a chamada sai do servidor do painel. O painel só atende `Host` local, só aceita a ação vinda dele mesmo e não pode ser emoldurado por outra página.
+
+A chave de idempotência vem do histórico gravado: clique duplo, recarga, voltar ou nova consulta após resposta perdida repetem a mesma, e só uma recusa ou falha leva a outra. Em "Resultado incerto", use "Consultar novamente". Caso com evidência desatualizada, reembolso parcial ou correção já aplicada mostra o motivo no lugar da ação.
+
+O **valor reconciliado** soma, por moeda, só os casos em que a coleta confirmou a baixa de uma correção aplicada. Para contar, a transação do pedido coletado precisa ser o pagamento do caso e a cobrança não pode ter caso ativo; reembolso reduz o valor. Caso resolvido por outro caminho não entra, e o valor não é receita recuperada.
+
+### Pedir uma correção pela API
+
+Pegue o `id` de um caso em `GET /cases` e peça a baixa:
 
 ```bash
 curl -X POST http://127.0.0.1:4000/cases/1/corrections \
@@ -59,8 +73,9 @@ O nome é gravado como declarado, sem verificação. Repetir a chave devolve o r
 
 A correção só roda com `CORRECTIONS_TARGET=simulator` no `.env` (já presente no `.env.example`), com `WOOCOMMERCE_URL` na própria máquina e com a loja se identificando como simulador. O desenho está em [`docs/correcao-no-simulador.md`](docs/correcao-no-simulador.md).
 
-Dois limites:
+Três limites:
 
+- Se o painel ficar sem resposta antes de a API registrar a tentativa, a tela recarregada volta a oferecer a baixa. A chave é a mesma, então continua havendo no máximo uma escrita.
 - Caso com reembolso parcial não pode ser corrigido: a solicitação é recusada como `payment_refunded`.
 - O simulador guarda os pedidos em memória. Se os dados forem recriados (ao reiniciá-lo) depois de uma correção e antes da coleta, o caso fica aberto e bloqueado como `already_corrected`.
 

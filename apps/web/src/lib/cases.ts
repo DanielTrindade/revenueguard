@@ -5,18 +5,51 @@ export type CaseEvidence = {
   order: { id: string; status: string; updatedAt: string };
 };
 
+export const ATTEMPT_STATUSES = [
+  'pending',
+  'uncertain',
+  'applied',
+  'already_settled',
+  'refused',
+  'failed',
+] as const;
+
+export type AttemptStatus = (typeof ATTEMPT_STATUSES)[number];
+
+/** Uma linha da auditoria de correções de um caso. */
+export type Attempt = {
+  id: number;
+  idempotencyKey: string;
+  /** Nome declarado por quem aprovou. */
+  approvedBy: string;
+  status: AttemptStatus;
+  reason: string | null;
+  requestedAt: string;
+  finishedAt: string | null;
+  orderStatusBefore: string | null;
+  orderStatusAfter: string | null;
+};
+
 export type ExceptionCase = {
   id: number;
   rule: string;
-  status: 'open' | 'investigating';
+  status: 'open' | 'investigating' | 'resolved';
   priority: 'critical' | 'high';
   paymentId: string;
   orderId: string;
   exposedCents: number;
   currency: string;
+  /** Reembolso do pagamento na última coleta. */
+  refundedCents: number;
   evidence: CaseEvidence;
   /** Aprovação do pagamento no PSP ou, sem essa data, sua última atualização. Em UTC. */
   occurredAt: string;
+  resolvedAt: string | null;
+  resolution: string | null;
+  /** Quanto a coleta confirma ter sido baixado pela correção; `null` se nada. */
+  reconciledCents: number | null;
+  /** Em ordem de solicitação. */
+  corrections: Attempt[];
 };
 
 export type Amount = { currency: string; cents: number };
@@ -26,6 +59,8 @@ export type Inconclusive = { paymentId: string; reason: string };
 export type CasesResponse = {
   cases: ExceptionCase[];
   underInvestigation: Amount[];
+  /** Confirmado pela coleta depois de uma correção aplicada. Não é receita recuperada. */
+  reconciled: Amount[];
   lastRun: { finishedAt: string; inconclusive: Inconclusive[] } | null;
 };
 
@@ -96,6 +131,21 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** A API local, na porta `API_PORT`. */
+export const apiUrl = () => `http://127.0.0.1:${process.env.API_PORT || 4000}`;
+
+/** Casos resolvidos, do mais recente para o mais antigo. */
+export async function loadResolved(
+  baseUrl: string,
+  fetcher: typeof fetch = fetch,
+): Promise<CasesResult> {
+  const result = await readCases(`${baseUrl}/cases?status=resolved`, fetcher);
+  if (!result.ok) return result;
+  const resolvedAt = (item: ExceptionCase) => Date.parse(item.resolvedAt ?? item.occurredAt);
+  const cases = result.data.cases.toSorted((a, b) => resolvedAt(b) - resolvedAt(a) || b.id - a.id);
+  return { ok: true, data: { ...result.data, cases } };
+}
+
 /** A mesma ordem de GET /cases, para intercalar as duas listas. */
 function byPriority(a: ExceptionCase, b: ExceptionCase): number {
   return (
@@ -149,22 +199,42 @@ function isEvidence(value: unknown) {
   );
 }
 
+const isTextOrNull = (value: unknown) => value === null || isText(value);
+const isDateOrNull = (value: unknown) => value === null || isDate(value);
+
+function isAttempt(entry: Fields) {
+  return (
+    Number.isSafeInteger(entry.id) &&
+    [entry.idempotencyKey, entry.approvedBy].every(isText) &&
+    (ATTEMPT_STATUSES as readonly unknown[]).includes(entry.status) &&
+    isDate(entry.requestedAt) &&
+    isDateOrNull(entry.finishedAt) &&
+    [entry.reason, entry.orderStatusBefore, entry.orderStatusAfter].every(isTextOrNull)
+  );
+}
+
 function isCasesResponse(body: unknown): body is CasesResponse {
   if (!isObject(body)) return false;
-  const { cases, underInvestigation, lastRun } = body;
+  const { cases, underInvestigation, reconciled, lastRun } = body;
   return (
     isListOf(
       cases,
       (entry) =>
         Number.isSafeInteger(entry.id) &&
         [entry.rule, entry.paymentId, entry.orderId].every(isText) &&
-        (entry.status === 'open' || entry.status === 'investigating') &&
+        ['open', 'investigating', 'resolved'].includes(entry.status as string) &&
         (entry.priority === 'critical' || entry.priority === 'high') &&
         isMoney(entry.exposedCents, entry.currency) &&
+        isMoney(entry.refundedCents, entry.currency) &&
+        isDateOrNull(entry.resolvedAt) &&
+        isTextOrNull(entry.resolution) &&
+        (entry.reconciledCents === null || isMoney(entry.reconciledCents, entry.currency)) &&
+        isListOf(entry.corrections, isAttempt) &&
         isDate(entry.occurredAt) &&
         isEvidence(entry.evidence),
     ) &&
     isListOf(underInvestigation, (entry) => isMoney(entry.cents, entry.currency)) &&
+    isListOf(reconciled, (entry) => isMoney(entry.cents, entry.currency)) &&
     (lastRun === null ||
       (isObject(lastRun) &&
         isDate(lastRun.finishedAt) &&

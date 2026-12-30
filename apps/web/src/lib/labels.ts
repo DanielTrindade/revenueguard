@@ -1,4 +1,5 @@
 import type { ExceptionCase } from './cases';
+import type { AttemptState, Attribution, BlockReason } from './corrections';
 
 // Valores desconhecidos aparecem como vieram da fonte, em vez de ganharem um texto inventado.
 const label = (labels: Record<string, string>, value: string) =>
@@ -9,6 +10,8 @@ const ORDER_STATUS: Record<string, string> = {
   'on-hold': 'aguardando',
   failed: 'falhou',
   cancelled: 'cancelado',
+  processing: 'processando',
+  completed: 'concluído',
 };
 
 const PAYMENT_STATUS: Record<string, string> = { approved: 'aprovado' };
@@ -40,3 +43,75 @@ export function caseReason({ rule, evidence }: ExceptionCase): string {
   const status = orderStatusLabel(evidence.order.status);
   return `Pagamento aprovado no Mercado Pago, mas o pedido segue sem baixa na loja (status: ${status}).`;
 }
+
+export const ATTEMPT_STATE_LABEL: Record<AttemptState, string> = {
+  in_progress: 'Em andamento',
+  applied_waiting: 'Aplicada, aguardando a coleta',
+  confirmed: 'Confirmada pela coleta',
+  applied_unconfirmed: 'Aplicada, sem confirmação da coleta',
+  already_settled: 'Pedido já tinha baixa',
+  refused: 'Recusada',
+  failed: 'Falhou',
+  uncertain: 'Resultado incerto',
+};
+
+/** Todos os motivos que a API grava em uma tentativa. */
+export const CORRECTION_REASON: Record<string, string> = {
+  already_corrected: 'Este caso já recebeu uma correção aplicada.',
+  amount_mismatch: 'O valor ou a moeda não confere mais com o caso.',
+  case_not_found: 'O caso não existe.',
+  case_not_open: 'O caso não está mais aberto nem em investigação.',
+  confirmed_by_read: 'A baixa foi confirmada relendo o pedido.',
+  correction_in_progress: 'Havia outra solicitação em andamento para este pedido.',
+  corrections_disabled: 'As correções estão desligadas no servidor.',
+  idempotency_key_reused: 'A chave desta tentativa já foi usada em outro caso.',
+  interrupted_before_write: 'A tentativa foi interrompida antes de escrever na loja.',
+  not_applied: 'A escrita não teve efeito na loja.',
+  order_status_unknown: 'O pedido está em um status que a regra não reconhece.',
+  payment_not_approved: 'O pagamento não está mais aprovado.',
+  payment_order_mismatch: 'O pagamento não corresponde mais a este pedido.',
+  payment_refunded: 'O pagamento tem reembolso.',
+  previous_outcome_unknown: 'Outra tentativa neste pedido ainda não teve o resultado confirmado.',
+  settled_by_other_transaction: 'A baixa do pedido veio de outra transação.',
+  source_unavailable: 'A loja ou o Mercado Pago não respondeu; nada foi escrito.',
+  target_not_simulator: 'A loja configurada não se identificou como o simulador local.',
+  write_rejected: 'A loja rejeitou a escrita.',
+  write_unconfirmed: 'A escrita saiu, mas a baixa não foi confirmada.',
+};
+
+export const reasonLabel = (reason: string) => label(CORRECTION_REASON, reason);
+
+export const BLOCK_LABEL: Record<BlockReason, string> = {
+  unknown_rule: 'Não há correção prevista para esta regra.',
+  applied_waiting:
+    'A correção já foi aplicada. O caso sai da fila quando a coleta confirmar a baixa.',
+  settled_waiting:
+    'O pedido já tinha baixa e nada foi escrito por esta tentativa. Aguarde a próxima coleta.',
+  stale_evidence:
+    'A evidência está desatualizada: a última verificação não conseguiu reavaliar este caso.',
+  partial_refund:
+    'O pagamento tem reembolso parcial, e a baixa pelo valor do pedido não se aplica.',
+  order_has_unfinished:
+    'Outro caso deste pedido tem uma tentativa sem resultado confirmado. Consulte-a primeiro.',
+};
+
+export const ATTRIBUTION: Record<Attribution, { label: string; description: string }> = {
+  reconciled: {
+    label: 'Reconciliado',
+    description: 'A coleta confirmou a baixa feita pela correção aprovada.',
+  },
+  unconfirmed: {
+    label: 'Sem confirmação',
+    description:
+      'A correção foi aplicada, mas a coleta não confirma a baixa dela: a transação do pedido ainda não foi coletada ou é outra, a cobrança tem caso ativo, o pedido não está mais com baixa ou o pagamento deixou de estar aprovado. Não conta como reconciliado.',
+  },
+  settled_otherwise: {
+    label: 'Resolvido por outro caminho',
+    description:
+      'O pedido teve baixa sem uma correção aplicada registrada; não conta como reconciliado.',
+  },
+  payment_not_effective: {
+    label: 'Encerrado sem baixa',
+    description: 'O pagamento deixou de valer; não conta como reconciliado.',
+  },
+};

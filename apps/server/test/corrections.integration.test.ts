@@ -702,3 +702,136 @@ test.each([
   expect(writes).toBe(0);
   expect(await audit()).toHaveLength(0);
 });
+
+const list = async (status: string) =>
+  (await api.inject({ url: `/cases?status=${status}` })).json();
+
+test('GET /cases expõe o histórico sem os dados brutos e reconcilia só o que foi confirmado', async () => {
+  const corrected = await caseOf(1018);
+  await correct(corrected, 'chave-0001');
+  // Outro caminho: a baixa do 1074 acontece sem correção.
+  settle(1074, 'baixa-manual');
+  order(1074).date_modified_gmt = new Date(now.getTime() + 60_000).toISOString().slice(0, 19);
+
+  const before = await list('open');
+  expect(before.reconciled).toEqual([]);
+  const item = before.cases.find((entry: { id: number }) => entry.id === corrected);
+  expect(item.refundedCents).toBe(0);
+  expect(Object.keys(item.corrections[0]).sort()).toEqual([
+    'approvedBy',
+    'finishedAt',
+    'id',
+    'idempotencyKey',
+    'orderStatusAfter',
+    'orderStatusBefore',
+    'reason',
+    'requestedAt',
+    'status',
+  ]);
+  expect(item.corrections[0]).toMatchObject({
+    approvedBy: 'Ana',
+    status: 'applied',
+    orderStatusBefore: 'pending',
+    orderStatusAfter: 'processing',
+  });
+
+  await runCycle(pool, config, new Date(now.getTime() + 180_000));
+  const after = await list('resolved');
+  expect(after.cases).toHaveLength(2);
+  expect(after.reconciled).toEqual([{ currency: 'BRL', cents: item.exposedCents }]);
+});
+
+test('GET /cases traz o reembolso parcial coletado', async () => {
+  payment(900_018).transaction_amount_refunded = 10;
+  payment(900_018).date_last_updated = now.toISOString();
+  await runCycle(pool, config, new Date(now.getTime() + 60_000));
+  const { cases } = await list('open');
+  expect(cases.find((entry: { orderId: string }) => entry.orderId === '1018')).toMatchObject({
+    refundedCents: 1000,
+    corrections: [],
+  });
+});
+
+/** Depois de qualquer escrita no simulador, que carimba o relógio real. */
+const later = (minute: number) => new Date(Math.max(now.getTime(), Date.now()) + minute * 60_000);
+
+/** Altera um pedido do simulador como uma fonte real faria: com nova data de modificação. */
+function touch(orderId: number, minute: number, change: object) {
+  Object.assign(order(orderId), change, {
+    date_modified_gmt: later(minute).toISOString().slice(0, 19),
+  });
+}
+function touchPayment(paymentId: number, minute: number, change: object) {
+  Object.assign(payment(paymentId), change, {
+    date_last_updated: later(minute).toISOString(),
+  });
+}
+const cycle = (minute: number) => runCycle(pool, config, later(minute));
+const reconciled = async () => (await list('resolved')).reconciled;
+
+test('outra transação depois da correção aplicada não conta', async () => {
+  await correct(await caseOf(1018), 'chave-0001');
+  touch(1018, 1, { transaction_id: 'outra-transacao' });
+  await cycle(10);
+  const { cases, reconciled: total } = await list('resolved');
+  expect(cases).toMatchObject([{ orderId: '1018', reconciledCents: null }]);
+  expect(total).toEqual([]);
+});
+
+test('cobrança que voltou a divergir sai do reconciliado enquanto há caso ativo', async () => {
+  const id = await caseOf(1018);
+  await correct(id, 'chave-0001');
+  await cycle(3);
+  expect(await reconciled()).toEqual([{ currency: 'BRL', cents: 38_990 }]);
+
+  touch(1018, 4, { status: 'pending', transaction_id: '' });
+  await cycle(10);
+  expect((await list('open')).cases).toEqual(
+    expect.arrayContaining([expect.objectContaining({ orderId: '1018' })]),
+  );
+  expect(await reconciled()).toEqual([]);
+
+  // A mesma cobrança, corrigida de novo em um segundo caso, conta uma vez só.
+  const { rows } = await pool.query(
+    "SELECT id FROM reconciliation_cases WHERE order_external_id = '1018' AND status = 'open'",
+  );
+  expect(await correct(rows[0].id, 'chave-0002')).toMatchObject({ status: 'applied' });
+  // O simulador carimbou a baixa com o relógio real, anterior à alteração simulada acima.
+  touch(1018, 12, {});
+  await cycle(20);
+  expect((await list('resolved')).cases).toHaveLength(2);
+  expect(await reconciled()).toEqual([{ currency: 'BRL', cents: 38_990 }]);
+});
+
+test('reembolso parcial depois da correção limita o valor ao líquido', async () => {
+  await correct(await caseOf(1018), 'chave-0001');
+  touchPayment(900_018, 1, { transaction_amount_refunded: 10 });
+  await cycle(3);
+  expect(await reconciled()).toEqual([{ currency: 'BRL', cents: 37_990 }]);
+});
+
+test('correção aplicada com pagamento que deixou de valer não conta', async () => {
+  await correct(await caseOf(1018), 'chave-0001');
+  touchPayment(900_018, 1, { status: 'refunded', transaction_amount_refunded: 389.9 });
+  await cycle(3);
+  expect((await list('resolved')).cases).toMatchObject([
+    { resolution: 'payment_not_effective', reconciledCents: null },
+  ]);
+  expect(await reconciled()).toEqual([]);
+});
+
+test('moedas diferentes são totalizadas à parte', async () => {
+  touch(1074, 1, { currency: 'USD' });
+  touchPayment(900_074, 1, { currency_id: 'USD' });
+  // Os casos já abertos guardam a moeda antiga; a detecção recomeça com a nova.
+  await pool.query('TRUNCATE reconciliation_cases');
+  await cycle(2);
+  await correct(await caseOf(1018), 'chave-0001');
+  expect(await correct(await caseOf(1074), 'chave-0002')).toMatchObject({ status: 'applied' });
+  touch(1074, 5, {});
+  await cycle(10);
+  expect(await reconciled()).toEqual([
+    { currency: 'BRL', cents: 38_990 },
+    { currency: 'USD', cents: 26_110 },
+  ]);
+});
