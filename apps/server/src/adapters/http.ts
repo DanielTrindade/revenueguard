@@ -1,6 +1,6 @@
 const ATTEMPTS = 4;
 
-type GetOptions = {
+type RequestOptions = {
   baseDelayMs?: number | undefined;
   /**
    * Para fontes que explicam o erro no corpo: um texto marca a falha como temporária, um erro a
@@ -10,20 +10,41 @@ type GetOptions = {
 };
 
 /** GET com timeout e nova tentativa só para falhas temporárias (rede, 429 e 5xx). */
-export async function getJson(
+export function getJson(
   url: URL,
   authorization: string,
-  { baseDelayMs = 500, classify }: GetOptions = {},
+  options: RequestOptions = {},
 ): Promise<unknown> {
-  // A query pode ser registrada; credenciais vão só no cabeçalho.
+  return requestJson(url, { headers: { authorization } }, options);
+}
+
+/**
+ * POST com as mesmas garantias. Como é repetido em falhas temporárias, só serve para chamadas de
+ * leitura, como a consulta do Google Ads e a troca do refresh token.
+ */
+export function postJson(
+  url: URL,
+  { headers, body }: { headers: Record<string, string>; body: string },
+  options: RequestOptions = {},
+): Promise<unknown> {
+  return requestJson(url, { method: 'POST', headers, body }, options);
+}
+
+async function requestJson(
+  url: URL,
+  init: { method?: string; headers: Record<string, string>; body?: string },
+  { baseDelayMs = 500, classify }: RequestOptions,
+): Promise<unknown> {
+  // A query pode ser registrada; credenciais vão só no cabeçalho ou no corpo.
   const label = `${url.origin}${url.pathname}`;
-  assertHeaderValue(label, authorization);
+  assertHeaderValues(label, init.headers);
   for (let attempt = 1; ; attempt++) {
     let failure: string;
     let retryAfterMs = 0;
     try {
       const response = await fetch(url, {
-        headers: { authorization, accept: 'application/json' },
+        ...init,
+        headers: { ...init.headers, accept: 'application/json' },
         redirect: 'error',
         signal: AbortSignal.timeout(15_000),
       });
@@ -66,9 +87,9 @@ function describe(error: unknown): string {
  * Recusa antes do `fetch`: o erro dele para um cabeçalho inválido repete o valor inteiro, com a
  * credencial, e iria parar no log.
  */
-function assertHeaderValue(label: string, authorization: string): void {
+function assertHeaderValues(label: string, headers: Record<string, string>): void {
   try {
-    new Headers({ authorization });
+    new Headers(headers);
   } catch {
     // Sem `cause`: a mensagem original é a que não pode vazar.
     throw new PermanentHttpError(`${label}: credencial com caracteres inválidos no cabeçalho`);

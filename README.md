@@ -13,7 +13,7 @@ TypeScript, Next.js com shadcn/ui, Fastify e PostgreSQL, em um monólito modular
 | Pasta            | Conteúdo                          |
 | ---------------- | --------------------------------- |
 | `apps/server`    | Coleta, regras, worker e API      |
-| `apps/simulator` | Loja, PSP e Meta fictícios        |
+| `apps/simulator` | Loja, PSP e anúncios fictícios    |
 | `apps/web`       | Painel em Next.js e design system |
 | `docs`           | Brief, correção e cenários        |
 
@@ -82,6 +82,16 @@ GROUP BY campaign_name, currency, attribution_window;
 "Valor atribuído" é o que a plataforma declara, não pagamento confirmado. A janela é `7d_click` e conta só a ação `offsite_conversion.fb_pixel_purchase`. A conexão com uma conta real está pendente: falta validar nela o envio do token no cabeçalho, esse `action_type` e o formato das respostas.
 
 Pendência: campanhas arquivadas ou excluídas podem deixar de vir na resposta e sumir na recoleta, que substitui o período inteiro. O gasto e as conversões delas sairiam dos totais. Falta confirmar em conta real e, se for o caso, pedir esses estados na consulta. Configuração incompleta da Meta é registrada pelo worker, que segue só com pedidos e pagamentos.
+
+### Anúncios do Google Ads (simulados)
+
+Com `GOOGLE_ADS_API_URL` e as demais variáveis `GOOGLE_*` como no `.env.example`, o `pnpm worker` coleta também o Google Ads, com a mesma frequência e tabela da Meta (`platform = 'google'`), mas recoleta os últimos 97 dias, contando hoje (a Meta, 30): a conversão entra no dia do clique, a janela pode chegar a 90 dias, e a folga relê o dia depois de ela fechar, mesmo que algumas coletas falhem. A consulta é GAQL por `googleAds:search`, após trocar o refresh token por um token de acesso. Uma falha em uma plataforma não interrompe a outra.
+
+- **Gasto:** a API informa `cost_micros` (milionésimos da moeda). Cada linha de campanha e dia é convertida para centavos com meio centavo arredondado para cima (`(micros + 5000) / 10000`, inteiro). A soma das linhas pode diferir do total da plataforma em até meio centavo por linha.
+- **Compras:** só a categoria `PURCHASE` de `metrics.conversions`, em consulta separada da de gasto. Frações são guardadas com até 6 casas, e o valor atribuído é arredondado para centavos.
+- **Janela:** `conversion_action`, isto é, a configurada em cada ação de conversão da conta. Não é comparável com a `7d_click` da Meta, e uma mudança na configuração não fica registrada.
+
+Pendente de validação em conta de teste ou real: o formato das respostas, a separação entre gasto e categoria de conversão, a moeda do valor atribuído, a vinda de campanhas removidas e se mais de uma ação de compra principal conta a mesma venda duas vezes. Contas de teste não geram métricas.
 
 ### Aprovar uma correção pelo painel
 

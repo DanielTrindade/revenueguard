@@ -161,6 +161,12 @@ test.each([10, 200])('o código %i é falta de permissão e não se repete', asy
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+test('fuso inválido é recusado sem aparecer no erro', async () => {
+  respond(() => ({ currency: 'BRL', timezone_name: 'SEGREDO/Fuso' }));
+  const error = await fetchAdAccount(config).catch((e: Error) => e);
+  expect(String(error)).toBe('Error: Meta: conta sem fuso válido');
+});
+
 const row = {
   account_id: account.accountId,
   campaign_id: '1',
