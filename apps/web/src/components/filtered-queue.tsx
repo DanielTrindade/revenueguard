@@ -86,7 +86,8 @@ export function FilteredQueue({
   const { filters, apply } = useFilters();
   const first = useRef<HTMLButtonElement>(null);
   const shown = entries.filter((entry) => matches(entry, filters)).length;
-  const filtering = Object.keys(filters).length > 0;
+  // Um seletor que voltou para "Todas" deixa a chave sem valor.
+  const filtering = Object.values(filters).some(Boolean);
 
   function clear() {
     apply({});
