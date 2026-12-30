@@ -104,16 +104,16 @@ chave antiga e só recebe o resultado já registrado.
 
 ### Estados na tela
 
-| Situação                                      | Tela                                     | Ação oferecida     |
-| --------------------------------------------- | ---------------------------------------- | ------------------ |
-| Envio em curso, ou `correction_in_progress`   | em andamento                             | consultar de novo  |
-| Tentativa `pending`                           | em andamento                             | consultar de novo  |
-| `applied`, caso aberto                        | aplicada, aguardando a coleta            | nenhuma            |
-| `applied`, caso resolvido por `order_settled` | confirmada                               | nenhuma            |
-| `already_settled`                             | pedido já tinha baixa, que não é desta   | só após nova coleta |
-| `refused`                                     | recusada, com o motivo                   | nova tentativa     |
-| `failed`                                      | falhou, com o motivo                     | nova tentativa     |
-| `uncertain`, ou o painel ficou sem resposta   | resultado incerto                        | consultar de novo  |
+| Situação                                      | Tela                                   | Ação oferecida      |
+| --------------------------------------------- | -------------------------------------- | ------------------- |
+| Envio em curso, ou `correction_in_progress`   | em andamento                           | consultar de novo   |
+| Tentativa `pending`                           | em andamento                           | consultar de novo   |
+| `applied`, caso aberto                        | aplicada, aguardando a coleta          | nenhuma             |
+| `applied`, caso resolvido por `order_settled` | confirmada                             | nenhuma             |
+| `already_settled`                             | pedido já tinha baixa, que não é desta | só após nova coleta |
+| `refused`                                     | recusada, com o motivo                 | nova tentativa      |
+| `failed`                                      | falhou, com o motivo                   | nova tentativa      |
+| `uncertain`, ou o painel ficou sem resposta   | resultado incerto                      | consultar de novo   |
 
 "Consultar de novo" reenvia a mesma chave, que faz no máximo uma escrita. Se a API recusa a
 solicitação antes de registrar (HTTP 4xx sem tentativa), nada foi escrito e a tela mostra falha.

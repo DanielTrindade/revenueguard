@@ -14,6 +14,16 @@ if (!process.env.API_PORT && existsSync(rootEnv)) {
 }
 
 const nextConfig: NextConfig = {
+  // Nenhuma página pode emoldurar o painel e induzir o clique que aprova uma correção.
+  headers: async () => [
+    {
+      source: '/:path*',
+      headers: [
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+        { key: 'X-Frame-Options', value: 'DENY' },
+      ],
+    },
+  ],
   // Impede o `next dev` de criar ou alterar arquivos de instruções no projeto.
   agentRules: false,
   experimental: { agentUpgrade: false },

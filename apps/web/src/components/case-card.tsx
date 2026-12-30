@@ -1,4 +1,6 @@
 import { AlertBadge } from '@/components/alert-badge';
+import { CorrectionAction } from '@/components/correction-action';
+import { CorrectionHistory } from '@/components/correction-history';
 import { Evidence } from '@/components/evidence';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -10,8 +12,10 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import type { ExceptionCase } from '@/lib/cases';
+import { attemptKey, type Proposal } from '@/lib/corrections';
 import { formatDateTime, formatElapsed, formatMoney } from '@/lib/format';
 import {
+  BLOCK_LABEL,
   caseReason,
   inconclusiveLabel,
   methodLabel,
@@ -25,12 +29,14 @@ export function CaseCard({
   position,
   now,
   staleReason,
+  proposal,
 }: {
   item: ExceptionCase;
   position: number;
   now: Date;
   /** Preenchido quando a última verificação não conseguiu reavaliar o caso. */
   staleReason: string | undefined;
+  proposal: Proposal;
 }) {
   const { payment, order } = item.evidence;
   return (
@@ -73,6 +79,31 @@ export function CaseCard({
         <p className="text-muted-foreground">
           Aprovação ou última atualização do pagamento {formatElapsed(item.occurredAt, now)}.
         </p>
+        <section className="flex flex-col items-start gap-2 rounded-lg border p-3">
+          <h4 className="font-medium">
+            {proposal.kind === 'consult' ? 'Tentativa sem resultado confirmado' : 'Ação proposta'}
+          </h4>
+          {proposal.kind === 'blocked' ? (
+            <p>{BLOCK_LABEL[proposal.reason]}</p>
+          ) : (
+            <p>
+              {proposal.kind === 'consult'
+                ? 'Consulte de novo com a mesma chave. Nenhuma nova escrita é oferecida até haver resultado.'
+                : `Dar baixa no pedido ${item.orderId} na loja simulada, com o pagamento ${item.paymentId}.`}
+            </p>
+          )}
+          {/* Sempre montado, para o resultado do envio não sumir quando a tela é redesenhada. */}
+          <CorrectionAction
+            caseId={item.id}
+            attemptKey={attemptKey(item.id, item.corrections)}
+            orderId={item.orderId}
+            amount={formatMoney(item.exposedCents, item.currency)}
+            cancelled={order.status === 'cancelled'}
+            consult={proposal.kind === 'consult' ? proposal.attempt : undefined}
+            blocked={proposal.kind === 'blocked'}
+          />
+        </section>
+        <CorrectionHistory item={item} />
         <h4 className="font-medium">Evidências</h4>
         <Evidence
           source="Pagamento (Mercado Pago)"

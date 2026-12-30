@@ -1,3 +1,4 @@
+import { ApiError } from '@/components/api-error';
 import { CaseCard } from '@/components/case-card';
 import { Command } from '@/components/command';
 import { LastRun } from '@/components/last-run';
@@ -5,26 +6,11 @@ import { PanelMessage } from '@/components/panel-message';
 import { StaleRunWarning } from '@/components/stale-run-warning';
 import { UnderInvestigation } from '@/components/under-investigation';
 import { type CasesResult, isRunStale, panelState, staleEvidenceReason } from '@/lib/cases';
+import { propose } from '@/lib/corrections';
 
 export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date }) {
   const state = panelState(result, now);
-  if (!result.ok) {
-    return (
-      <PanelMessage error title="Não foi possível consultar as exceções">
-        {result.error} A fila é desconhecida: pode haver pedidos pagos sem baixa.{' '}
-        {result.answered ? (
-          <>
-            Para ver o detalhe do erro, abra <Command>GET /cases</Command> na API
-          </>
-        ) : (
-          <>
-            Confira se a API está no ar (<Command>pnpm api</Command>)
-          </>
-        )}{' '}
-        e recarregue a página.
-      </PanelMessage>
-    );
-  }
+  if (!result.ok) return <ApiError result={result} />;
 
   const { cases, underInvestigation, lastRun } = result.data;
   return (
@@ -64,6 +50,11 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
                   position={index + 1}
                   now={now}
                   staleReason={staleEvidenceReason(item, lastRun)}
+                  proposal={propose(item, {
+                    staleReason: staleEvidenceReason(item, lastRun),
+                    lastRun,
+                    cases,
+                  })}
                 />
               </li>
             ))}
