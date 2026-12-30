@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import type { OrderWithTransaction } from './adapters/woocommerce.ts';
 import type { Order, Payment } from './domain/types.ts';
 
 export const WOOCOMMERCE = 'woocommerce';
@@ -18,16 +19,25 @@ async function append(client: PoolClient, source: string, record: Order | Paymen
 
 // Nas duas projeções, um evento atrasado (mais antigo que o estado atual) não sobrescreve nada.
 
-export async function ingestOrder(client: PoolClient, order: Order): Promise<void> {
+export async function ingestOrder(client: PoolClient, order: OrderWithTransaction): Promise<void> {
   await append(client, WOOCOMMERCE, order);
   await client.query(
-    `INSERT INTO orders (external_id, status, currency, total_cents, source_updated_at)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO orders (external_id, status, currency, total_cents, source_updated_at,
+       transaction_id)
+     VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (external_id) DO UPDATE SET
        status = excluded.status, currency = excluded.currency,
-       total_cents = excluded.total_cents, source_updated_at = excluded.source_updated_at
+       total_cents = excluded.total_cents, source_updated_at = excluded.source_updated_at,
+       transaction_id = excluded.transaction_id
      WHERE excluded.source_updated_at >= orders.source_updated_at`,
-    [order.externalId, order.status, order.currency, order.totalCents, order.updatedAt],
+    [
+      order.externalId,
+      order.status,
+      order.currency,
+      order.totalCents,
+      order.updatedAt,
+      order.transactionId,
+    ],
   );
 }
 
