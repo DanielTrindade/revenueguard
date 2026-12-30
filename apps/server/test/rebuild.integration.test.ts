@@ -145,10 +145,16 @@ test('corrige linhas alteradas, inclusive com data mais nova que a do ledger', a
 test.each([
   ['fora de ordem', [...history].reverse()],
   ['duplicados', [...history, ...history]],
-  ['duplicados e fora de ordem', [...history.slice(2), ...history.reverse()]],
+  ['duplicados e fora de ordem', [...history.slice(2), ...[...history].reverse()]],
 ])('eventos %s não mudam o resultado', async (_, events) => {
   await ingest(...history);
   const expected = await state();
+  // Valores absolutos: comparar só com a referência não pegaria um erro presente nas duas.
+  expect(expected.orders).toMatchObject([
+    { external_id: '1018', status: 'processing' },
+    { external_id: '1019', status: 'pending' },
+  ]);
+  expect(expected.payments).toMatchObject([{ external_id: '900018', status: 'approved' }]);
   await pool.query('TRUNCATE source_events, orders, payments CASCADE');
 
   await ingest(...events);
@@ -162,6 +168,16 @@ test('com a mesma data na origem, reentregar o anterior não desfaz o que chegou
   await ingest({ order: first }, { order: order('processing', 2) }, { order: first });
   const expected = await state();
   expect(expected.orders).toMatchObject([{ status: 'processing' }]);
+
+  await rebuild(pool);
+  expect(await state()).toEqual(expected);
+});
+
+test('o mesmo vale para pagamento reentregue com a mesma data na origem', async () => {
+  const first = payment('in_mediation', 2);
+  await ingest({ payment: first }, { payment: payment('approved', 2) }, { payment: first });
+  const expected = await state();
+  expect(expected.payments).toMatchObject([{ status: 'approved' }]);
 
   await rebuild(pool);
   expect(await state()).toEqual(expected);

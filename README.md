@@ -58,6 +58,11 @@ Para cada pedido e pagamento vale o evento com a data mais nova na origem; no em
 - Se houver pedido ou pagamento sem nenhum evento no ledger, falha sem alterar nada e informa os IDs.
 - Recupera apenas o que passou pela coleta. Não substitui backup do banco.
 
+Duas limitações vêm de a coleta só atualizar o estado quando recebe um evento novo:
+
+- Se um pedido ou pagamento volta a um estado já registrado, com a mesma data de origem, o retorno é tratado como reentrega e ignorado.
+- Uma linha de `orders` ou `payments` alterada por fora não se conserta com a coleta seguinte, se ela trouxer o mesmo evento. Só `pnpm db:rebuild` a restaura.
+
 ### Aprovar uma correção pelo painel
 
 Com o fluxo acima em execução:
