@@ -104,17 +104,18 @@ chave antiga e só recebe o resultado já registrado.
 
 ### Estados na tela
 
-| Situação                                      | Tela                                   | Ação oferecida      |
-| --------------------------------------------- | -------------------------------------- | ------------------- |
-| Envio em curso, ou `correction_in_progress`   | em andamento                           | consultar de novo   |
-| Histórico com `correction_in_progress`        | recusada, com o motivo                 | nova tentativa      |
-| Tentativa `pending`                           | em andamento                           | consultar de novo   |
-| `applied`, caso aberto                        | aplicada, aguardando a coleta          | nenhuma             |
-| `applied`, caso resolvido por `order_settled` | confirmada                             | nenhuma             |
-| `already_settled`                             | pedido já tinha baixa, que não é desta | só após nova coleta |
-| `refused`                                     | recusada, com o motivo                 | nova tentativa      |
-| `failed`                                      | falhou, com o motivo                   | nova tentativa      |
-| `uncertain`, ou o painel ficou sem resposta   | resultado incerto                      | consultar de novo   |
+| Situação                                    | Tela                                   | Ação oferecida      |
+| ------------------------------------------- | -------------------------------------- | ------------------- |
+| Envio em curso, ou `correction_in_progress` | em andamento                           | consultar de novo   |
+| Histórico com `correction_in_progress`      | recusada, com o motivo                 | nova tentativa      |
+| Tentativa `pending`                         | em andamento                           | consultar de novo   |
+| `applied`, caso aberto                      | aplicada, aguardando a coleta          | nenhuma             |
+| `applied`, caso resolvido e reconciliado    | confirmada pela coleta                 | nenhuma             |
+| `applied`, caso resolvido sem reconciliar   | aplicada, sem confirmação da coleta    | nenhuma             |
+| `already_settled`                           | pedido já tinha baixa, que não é desta | só após nova coleta |
+| `refused`                                   | recusada, com o motivo                 | nova tentativa      |
+| `failed`                                    | falhou, com o motivo                   | nova tentativa      |
+| `uncertain`, ou o painel ficou sem resposta | resultado incerto                      | consultar de novo   |
 
 "Consultar de novo" reenvia a mesma chave, que faz no máximo uma escrita. Se a API recusa a
 solicitação antes de registrar (HTTP 4xx sem tentativa), nada foi escrito e a tela mostra falha.
@@ -130,8 +131,12 @@ Só conta o caso `resolved` por `order_settled` com uma tentativa `applied` quan
 - o pagamento segue aprovado, e o valor contado não passa do líquido de reembolso;
 - a cobrança não tem caso aberto ou em investigação.
 
-Soma por moeda, contando cada cobrança uma vez. A migração 005 guarda a transação do pedido e
-refaz a coleta dos pedidos; pedido fora da janela inicial de 30 dias fica sem ela e não conta.
+Faltando qualquer condição, inclusive a transação do pedido ainda não coletada, a tentativa aparece
+como aplicada, sem confirmação da coleta.
+
+Soma por moeda, contando cada cobrança uma vez. A migração 005 guarda a transação do pedido e recua
+o cursor da coleta de pedidos em 30 dias, ou até a correção aplicada mais antiga, sem nunca
+avançá-lo. Até a coleta seguinte, nada dos casos antigos conta.
 
 ### Leitura
 
