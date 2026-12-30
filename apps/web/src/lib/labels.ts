@@ -1,5 +1,5 @@
 import type { ExceptionCase } from './cases';
-import type { AttemptState, Attribution, BlockReason } from './corrections';
+import type { AttemptState, Attribution, BlockReason, Proposal } from './corrections';
 
 // Valores desconhecidos aparecem como vieram da fonte, em vez de ganharem um texto inventado.
 const label = (labels: Record<string, string>, value: string) =>
@@ -30,10 +30,19 @@ export const paymentStatusLabel = (status: string) => label(PAYMENT_STATUS, stat
 export const methodLabel = (method: string) => label(METHOD, method);
 export const inconclusiveLabel = (reason: string) => label(INCONCLUSIVE, reason);
 
+export const PRIORITY_FILTER_LABEL: Record<ExceptionCase['priority'], string> = {
+  critical: 'Crítica',
+  high: 'Alta',
+};
+
 export const PRIORITY_LABEL: Record<ExceptionCase['priority'], string> = {
   critical: 'Prioridade crítica',
   high: 'Prioridade alta',
 };
+
+const RULE: Record<string, string> = { paid_without_settlement: 'Pagamento sem baixa' };
+
+export const ruleLabel = (rule: string) => label(RULE, rule);
 
 export function caseReason({ rule, evidence }: ExceptionCase): string {
   if (rule !== 'paid_without_settlement') return `Divergência apontada pela regra ${rule}.`;
@@ -94,6 +103,39 @@ export const BLOCK_LABEL: Record<BlockReason, string> = {
   order_has_unfinished:
     'Outro caso deste pedido tem uma tentativa sem resultado confirmado. Consulte-a primeiro.',
 };
+
+/** O próximo passo quando o painel não oferece a correção. */
+const BLOCK_ACTION: Record<BlockReason, string> = {
+  unknown_rule: 'investigar manualmente',
+  applied_waiting: 'aguardar a coleta',
+  settled_waiting: 'aguardar a coleta',
+  stale_evidence: 'conferir o pedido e o pagamento na origem',
+  partial_refund: 'conferir o reembolso',
+  order_has_unfinished: 'consultar a outra tentativa do pedido',
+};
+
+export const CONSULT_TITLE = 'Ação proposta: consultar a tentativa em aberto';
+
+/** Título e explicação da ação proposta, presentes em todo caso pendente. */
+export function proposalText(item: ExceptionCase, proposal: Proposal) {
+  if (proposal.kind === 'blocked') {
+    return {
+      title: `Ação proposta: ${BLOCK_ACTION[proposal.reason]}`,
+      explanation: BLOCK_LABEL[proposal.reason],
+    };
+  }
+  if (proposal.kind === 'consult') {
+    return {
+      title: CONSULT_TITLE,
+      explanation:
+        'A tentativa está sem resultado confirmado. Consulte de novo com a mesma chave; nenhuma nova escrita é oferecida até haver resultado.',
+    };
+  }
+  return {
+    title: 'Ação proposta: dar baixa no pedido',
+    explanation: `Dar baixa no pedido ${item.orderId} na loja simulada, com o pagamento ${item.paymentId}.`,
+  };
+}
 
 export const ATTRIBUTION: Record<Attribution, { label: string; description: string }> = {
   reconciled: {

@@ -24,7 +24,7 @@ import {
   type Outcome,
   visibleOutcome,
 } from '@/lib/corrections';
-import { ATTEMPT_STATE_LABEL, reasonLabel } from '@/lib/labels';
+import { ATTEMPT_STATE_LABEL, CONSULT_TITLE, reasonLabel } from '@/lib/labels';
 
 /** Resultado de um envio em selo, texto e se merece destaque. */
 function describe(outcome: Outcome, appliedState: AttemptState) {
@@ -145,11 +145,7 @@ export function CorrectionAction({
     <section
       className={visible ? 'flex flex-col items-start gap-2 rounded-lg border p-3' : 'contents'}
     >
-      {title && (
-        <h4 className="font-medium">
-          {retry && !consult ? 'Tentativa sem resultado confirmado' : title}
-        </h4>
-      )}
+      {title && <h4 className="font-medium">{retry && !consult ? CONSULT_TITLE : title}</h4>}
       {!pending && !result && explanation && <p>{explanation}</p>}
       {/* Sempre no documento: recebe o foco e anuncia o resultado. */}
       <div
