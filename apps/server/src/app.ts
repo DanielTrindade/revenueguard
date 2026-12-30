@@ -43,6 +43,20 @@ export function buildApi(
     }
   });
 
+  // Sem isto, uma falha como o banco fora do ar responderia sem deixar rastro no servidor. A
+  // mensagem do erro pode citar o usuário do banco, então só o código é registrado.
+  app.addHook('onError', async (request, _reply, error) => {
+    if ((error.statusCode ?? 500) < 500) return;
+    console.error(
+      JSON.stringify({
+        at: new Date(),
+        error: 'request_failed',
+        route: request.routeOptions.url,
+        code: error.code ?? error.name,
+      }),
+    );
+  });
+
   app.post(
     '/cases/:id/corrections',
     {

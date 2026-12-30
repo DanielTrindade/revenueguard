@@ -46,8 +46,14 @@ export async function runCycle(
       return await reconcile(client, { now, toleranceMs: config.toleranceMs });
     });
   } finally {
-    if (locked) await client.query("SELECT pg_advisory_unlock(hashtext('revenueguard:cycle'))");
-    client.release();
+    // Se a liberação falhar, a conexão é descartada: não volta ao pool nem guarda a trava.
+    let broken = false;
+    if (locked) {
+      await client
+        .query("SELECT pg_advisory_unlock(hashtext('revenueguard:cycle'))")
+        .catch(() => (broken = true));
+    }
+    client.release(broken);
   }
 }
 

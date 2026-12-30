@@ -8,7 +8,19 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (value) => {
 });
 
 export function createPool(connectionString: string): pg.Pool {
-  return new pg.Pool({ connectionString, max: 5 });
+  const pool = new pg.Pool({ connectionString, max: 5 });
+  // Sem ouvinte, o `error` de uma conexão derrubada encerra o processo. O pool só ouve as ociosas,
+  // daí um ouvinte em cada conexão; o do pool fica vazio para não registrar a mesma queda duas vezes.
+  pool.on('connect', (client) => client.on('error', logConnectionLost));
+  pool.on('error', () => {});
+  return pool;
+}
+
+/** Só o código: o objeto de erro e o cliente carregam a senha do banco. */
+function logConnectionLost(error: Error & { code?: string }) {
+  console.error(
+    JSON.stringify({ at: new Date(), error: 'database_connection_lost', code: error.code }),
+  );
 }
 
 export async function transaction<T>(client: pg.PoolClient, work: () => Promise<T>): Promise<T> {
