@@ -84,13 +84,22 @@ export function buildApi(
     },
     async (request) => {
       const { status } = request.query as { status: string };
+      // O histórico vem na mesma consulta do caso, sem os dados brutos gravados na auditoria.
       const { rows: cases } = await pool.query(
-        `SELECT id, rule, status, priority, payment_external_id AS "paymentId",
-           order_external_id AS "orderId", exposed_cents AS "exposedCents", currency, evidence,
-           occurred_at AS "occurredAt", detected_at AS "detectedAt",
-           resolved_at AS "resolvedAt", resolution
-         FROM reconciliation_cases WHERE status = $1
-         ORDER BY (priority = 'critical') DESC, exposed_cents DESC, id`,
+        `SELECT c.id, c.rule, c.status, c.priority, c.payment_external_id AS "paymentId",
+           c.order_external_id AS "orderId", c.exposed_cents AS "exposedCents", c.currency,
+           p.refunded_cents AS "refundedCents", c.evidence, c.occurred_at AS "occurredAt",
+           c.detected_at AS "detectedAt", c.resolved_at AS "resolvedAt", c.resolution,
+           coalesce((SELECT json_agg(json_build_object(
+               'id', a.id, 'idempotencyKey', a.idempotency_key, 'approvedBy', a.approved_by,
+               'status', a.status, 'reason', a.reason, 'requestedAt', a.requested_at,
+               'finishedAt', a.finished_at,
+               'orderStatusBefore', a.before->'order'->>'status',
+               'orderStatusAfter', a.after->'order'->>'status') ORDER BY a.id)
+             FROM resolution_audit a WHERE a.case_id = c.id), '[]') AS corrections
+         FROM reconciliation_cases c JOIN payments p ON p.external_id = c.payment_external_id
+         WHERE c.status = $1
+         ORDER BY (c.priority = 'critical') DESC, c.exposed_cents DESC, c.id`,
         [status],
       );
       // Cada cobrança conta uma vez, mesmo que apareça em mais de um caso.
@@ -100,11 +109,20 @@ export function buildApi(
            WHERE status IN ('open', 'investigating') GROUP BY payment_external_id, currency
          ) charges GROUP BY currency ORDER BY currency`,
       );
+      // Só o que a coleta confirmou depois de uma correção aplicada; o resto não é atribuído a ela.
+      const { rows: reconciled } = await pool.query(
+        `SELECT currency, sum(cents)::bigint AS cents FROM (
+           SELECT currency, max(exposed_cents) AS cents FROM reconciliation_cases c
+           WHERE status = 'resolved' AND resolution = 'order_settled' AND EXISTS (
+             SELECT 1 FROM resolution_audit a WHERE a.case_id = c.id AND a.status = 'applied')
+           GROUP BY payment_external_id, currency
+         ) charges GROUP BY currency ORDER BY currency`,
+      );
       const { rows: runs } = await pool.query(
         `SELECT finished_at AS "finishedAt", inconclusive
          FROM reconciliation_runs ORDER BY id DESC LIMIT 1`,
       );
-      return { cases, underInvestigation, lastRun: runs[0] ?? null };
+      return { cases, underInvestigation, reconciled, lastRun: runs[0] ?? null };
     },
   );
 

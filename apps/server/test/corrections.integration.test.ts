@@ -702,3 +702,52 @@ test.each([
   expect(writes).toBe(0);
   expect(await audit()).toHaveLength(0);
 });
+
+const list = async (status: string) =>
+  (await api.inject({ url: `/cases?status=${status}` })).json();
+
+test('GET /cases expõe o histórico sem os dados brutos e reconcilia só o que foi confirmado', async () => {
+  const corrected = await caseOf(1018);
+  await correct(corrected, 'chave-0001');
+  // Outro caminho: a baixa do 1074 acontece sem correção.
+  settle(1074, 'baixa-manual');
+  order(1074).date_modified_gmt = new Date(now.getTime() + 60_000).toISOString().slice(0, 19);
+
+  const before = await list('open');
+  expect(before.reconciled).toEqual([]);
+  const item = before.cases.find((entry: { id: number }) => entry.id === corrected);
+  expect(item.refundedCents).toBe(0);
+  expect(Object.keys(item.corrections[0]).sort()).toEqual([
+    'approvedBy',
+    'finishedAt',
+    'id',
+    'idempotencyKey',
+    'orderStatusAfter',
+    'orderStatusBefore',
+    'reason',
+    'requestedAt',
+    'status',
+  ]);
+  expect(item.corrections[0]).toMatchObject({
+    approvedBy: 'Ana',
+    status: 'applied',
+    orderStatusBefore: 'pending',
+    orderStatusAfter: 'processing',
+  });
+
+  await runCycle(pool, config, new Date(now.getTime() + 180_000));
+  const after = await list('resolved');
+  expect(after.cases).toHaveLength(2);
+  expect(after.reconciled).toEqual([{ currency: 'BRL', cents: item.exposedCents }]);
+});
+
+test('GET /cases traz o reembolso parcial coletado', async () => {
+  payment(900_018).transaction_amount_refunded = 10;
+  payment(900_018).date_last_updated = now.toISOString();
+  await runCycle(pool, config, new Date(now.getTime() + 60_000));
+  const { cases } = await list('open');
+  expect(cases.find((entry: { orderId: string }) => entry.orderId === '1018')).toMatchObject({
+    refundedCents: 1000,
+    corrections: [],
+  });
+});
