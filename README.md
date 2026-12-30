@@ -85,7 +85,7 @@ Pendência: campanhas arquivadas ou excluídas podem deixar de vir na resposta e
 
 ### Anúncios do Google Ads (simulados)
 
-Com `GOOGLE_ADS_API_URL` e as demais variáveis `GOOGLE_*` como no `.env.example`, o `pnpm worker` coleta também o Google Ads, com a mesma frequência e tabela da Meta (`platform = 'google'`), mas recoleta os últimos 90 dias (a Meta, 30): a conversão entra no dia do clique, e a janela de conversão pode chegar a 90 dias. A consulta é GAQL por `googleAds:search`, após trocar o refresh token por um token de acesso. Uma falha em uma plataforma não interrompe a outra.
+Com `GOOGLE_ADS_API_URL` e as demais variáveis `GOOGLE_*` como no `.env.example`, o `pnpm worker` coleta também o Google Ads, com a mesma frequência e tabela da Meta (`platform = 'google'`), mas recoleta os últimos 97 dias, contando hoje (a Meta, 30): a conversão entra no dia do clique, a janela pode chegar a 90 dias, e a folga relê o dia depois de ela fechar, mesmo que algumas coletas falhem. A consulta é GAQL por `googleAds:search`, após trocar o refresh token por um token de acesso. Uma falha em uma plataforma não interrompe a outra.
 
 - **Gasto:** a API informa `cost_micros` (milionésimos da moeda). Cada linha de campanha e dia é convertida para centavos com meio centavo arredondado para cima (`(micros + 5000) / 10000`, inteiro). A soma das linhas pode diferir do total da plataforma em até meio centavo por linha.
 - **Compras:** só a categoria `PURCHASE` de `metrics.conversions`, em consulta separada da de gasto. Frações são guardadas com até 6 casas, e o valor atribuído é arredondado para centavos.

@@ -21,6 +21,9 @@ export type AdsSource = {
   }>;
 };
 
+/** Maior janela de conversão após o clique que o Google Ads permite. */
+const GOOGLE_MAX_WINDOW_DAYS = 90;
+
 export function metaSource(config: MetaConfig): AdsSource {
   return {
     platform: 'meta',
@@ -38,8 +41,9 @@ export function googleSource(config: GoogleAdsConfig): AdsSource {
   return {
     platform: 'google',
     accountId: config.customerId,
-    // Uma conversão entra no dia do clique enquanto a janela estiver aberta: até 90 dias.
-    days: 90,
+    // A conversão entra no dia do clique. A folga de 7 dias relê esse dia depois de fechada a
+    // janela, mesmo que algumas coletas falhem (o período conta hoje, então 90 não bastaria).
+    days: GOOGLE_MAX_WINDOW_DAYS + 7,
     open: () => openGoogleAds(config),
   };
 }

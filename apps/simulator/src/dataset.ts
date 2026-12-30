@@ -264,7 +264,7 @@ function createMetaAds(now: Date): MetaAds {
 }
 
 /**
- * SIMULADO: 3 campanhas fictícias em 90 dias, o período que o coletor pede, sem relação com os
+ * SIMULADO: 3 campanhas fictícias em 90 dias, a maior janela de conversão, sem relação com os
  * pedidos acima.
  */
 function createGoogleAds(now: Date): GoogleAds {

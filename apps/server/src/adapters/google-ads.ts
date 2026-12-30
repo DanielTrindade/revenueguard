@@ -203,9 +203,11 @@ async function fetchSnapshots(
   }
   for (const raw of purchases.rows) {
     merge(raw, {
-      conversions: decimalText(raw.metrics?.conversions),
+      // Até 6 casas, só para a contagem.
+      conversions: plainDecimal(Number(metric(raw.metrics?.conversions).toFixed(6))),
       // O valor atribuído é estimativa da plataforma, em unidades da moeda com casas livres.
-      conversionValueCents: toCentsRounded(decimalText(raw.metrics?.conversionsValue)),
+      // Todas as casas seguem até aqui: arredondar antes subiria 1.0049999 para 101 centavos.
+      conversionValueCents: toCentsRounded(plainDecimal(metric(raw.metrics?.conversionsValue))),
     });
   }
   return [...snapshots.values()];
@@ -229,10 +231,18 @@ function identify(raw: RawRow, account: AdAccount, { since, until }: Range) {
   return { campaignId: id, campaignName: name, day };
 }
 
-/** Número JSON da API em decimal com até 6 casas, sem zeros à direita nem notação científica. */
-function decimalText(value: unknown = 0): string {
+function metric(value: unknown = 0): number {
   if (typeof value !== 'number' || !(value >= 0 && value <= Number.MAX_SAFE_INTEGER)) {
     throw new Error('Google Ads: métrica inválida');
   }
-  return value.toFixed(6).replace(/\.?0+$/, '');
+  return value;
+}
+
+/** Os mesmos dígitos de `String`, sem a notação científica que ele usa abaixo de 0,000001. */
+function plainDecimal(value: number): string {
+  return String(value).replace(
+    /^(\d)(?:\.(\d+))?e-(\d+)$/,
+    (_, first: string, rest: string = '', exponent: string) =>
+      `0.${'0'.repeat(Number(exponent) - 1)}${first}${rest}`,
+  );
 }

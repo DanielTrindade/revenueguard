@@ -186,6 +186,23 @@ test.each([
   await expect(collect(config)).rejects.toThrow(/Google Ads:|monetário/);
 });
 
+test.each([
+  [1.0049999, 100],
+  [1.005, 101],
+  [0.00499999999, 0],
+  [0.005, 1],
+  [1e-7, 0],
+  [1.5e-7, 0],
+])('arredonda o valor atribuído %s uma só vez: %i centavos', async (conversionsValue, cents) => {
+  respond({ fieldMask: 'm' }, purchaseRow({ conversionsValue }));
+  expect((await collect(config))[0]?.conversionValueCents).toBe(cents);
+});
+
+test('contagem minúscula não vira notação científica', async () => {
+  respond({ fieldMask: 'm' }, purchaseRow({ conversions: 1e-7 }));
+  expect((await collect(config))[0]?.conversions).toBe('0');
+});
+
 test.each([{ conversions: -1 }, { conversions: 'SEGREDO' }, { conversionsValue: 1e20 }])(
   'recusa a métrica %o sem repeti-la',
   async (metrics) => {
