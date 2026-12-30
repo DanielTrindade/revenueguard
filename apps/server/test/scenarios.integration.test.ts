@@ -8,7 +8,7 @@ import { buildApi } from '../src/app.ts';
 import { type CycleConfig, runCycle } from '../src/cycle.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { createPool } from '../src/db/pool.ts';
-import type { RunSummary } from '../src/reconcile.ts';
+import { type RunSummary, reconcile } from '../src/reconcile.ts';
 import { type Label, NOW, type Outcome, ROUND_MINUTES, SCENARIOS } from './scenarios.ts';
 
 const databaseUrl =
@@ -110,9 +110,11 @@ test('cada cobrança termina como o cenário espera', async () => {
     return reason ? { case: 'none', inconclusive: reason as 'amount_mismatch' } : { case: 'none' };
   };
 
-  // O resumo do ciclo só conta os pagamentos em espera, sem dizer quais são.
-  const waiting = charges.filter(({ expected }) => 'waiting' in expected);
-  expect(last.waiting).toBe(waiting.length);
+  // Um pagamento que a coleta perdesse também apareceria como "sem caso".
+  const { rows } = await pool.query<{ external_id: string }>('SELECT external_id FROM payments');
+  expect(rows.map((row) => Number(row.external_id)).sort()).toEqual(
+    charges.map(({ paymentId }) => paymentId).sort(),
+  );
   expect(
     charges.map(({ name, paymentId }) => ({ name, paymentId, outcome: observed(paymentId) })),
   ).toEqual(
@@ -122,6 +124,32 @@ test('cada cobrança termina como o cenário espera', async () => {
       outcome: 'waiting' in expected ? { case: 'none' } : expected,
     })),
   );
+});
+
+test('quem está em espera são as cobranças que o cenário espera', async () => {
+  // O resumo do ciclo só conta os pagamentos em espera, sem dizer quais são. Com o total certo,
+  // conciliar apenas as esperadas e obter o mesmo número identifica cada uma.
+  const waiting = charges.filter(({ expected }) => 'waiting' in expected);
+  expect(waiting.map(({ paymentId }) => paymentId)).toEqual([800_033]);
+  expect(last.waiting).toBe(waiting.length);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM reconciliation_cases');
+    await client.query('DELETE FROM payments WHERE external_id <> ALL($1)', [
+      waiting.map(({ paymentId }) => String(paymentId)),
+    ]);
+    const isolated = await reconcile(client, {
+      now: new Date(NOW.getTime() + (ROUND_MINUTES.at(-1) as number) * 60_000),
+      toleranceMs: config.toleranceMs,
+    });
+    expect(isolated.waiting).toBe(waiting.length);
+  } finally {
+    // Nada disso fica no banco: os demais testes leem o resultado das três rodadas.
+    await client.query('ROLLBACK');
+    client.release();
+  }
 });
 
 test('duplicatas são descartadas e versões antigas chegam de fato ao ledger', async () => {

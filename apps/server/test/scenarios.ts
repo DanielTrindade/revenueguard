@@ -58,7 +58,7 @@ function order(id: number, status: string, cents: number, updated = -60): SimOrd
     date_created_gmt: at(-90).slice(0, 19),
     date_modified_gmt: at(updated).slice(0, 19),
     date_paid_gmt: null,
-    payment_method: 'woo-mercado-pago-pix',
+    payment_method: METHODS.pix.gateway,
     transaction_id: '',
   };
 }
@@ -78,7 +78,20 @@ function paidOrder(
   };
 }
 
+/** Gateway do pedido e meio do pagamento. Os cenários que não informam um usam Pix. */
+const METHODS = {
+  pix: { gateway: 'woo-mercado-pago-pix', id: 'pix', type: 'bank_transfer' },
+  boleto: { gateway: 'woo-mercado-pago-ticket', id: 'bolbradesco', type: 'ticket' },
+  card: { gateway: 'woo-mercado-pago-custom', id: 'visa', type: 'credit_card' },
+};
+
+const paidWith = (method: keyof typeof METHODS, target: SimOrder): SimOrder => ({
+  ...target,
+  payment_method: METHODS[method].gateway,
+});
+
 type PaymentOptions = {
+  method?: keyof typeof METHODS;
   status?: string;
   refundedCents?: number;
   /** Minuto da aprovação; vale só para quem chegou a ser aprovado. */
@@ -93,7 +106,7 @@ function payment(
   cents: number,
   options: PaymentOptions = {},
 ): SimPayment {
-  const { status = 'approved', refundedCents = 0, approved = -60 } = options;
+  const { status = 'approved', refundedCents = 0, approved = -60, method = 'pix' } = options;
   const wasApproved = ['approved', 'refunded', 'charged_back'].includes(status);
   const reference = options.reference === undefined ? `WC-${orderId}` : options.reference;
   return {
@@ -104,8 +117,8 @@ function payment(
     currency_id: 'BRL',
     transaction_amount: cents / 100,
     transaction_amount_refunded: refundedCents / 100,
-    payment_method_id: 'pix',
-    payment_type_id: 'bank_transfer',
+    payment_method_id: METHODS[method].id,
+    payment_type_id: METHODS[method].type,
     date_created: at(-75),
     date_approved: wasApproved ? at(approved) : null,
     date_last_updated: at(options.updated ?? approved),
@@ -316,15 +329,15 @@ export const SCENARIOS: Scenario[] = [
     'boleto vencido e pedido cancelado',
     'clean',
     none,
-    order(2017, 'cancelled', 26_000),
-    payment(800_019, 2017, 26_000, { status: 'cancelled' }),
+    paidWith('boleto', order(2017, 'cancelled', 26_000)),
+    payment(800_019, 2017, 26_000, { status: 'cancelled', method: 'boleto' }),
   ),
   single(
     'cartão recusado',
     'clean',
     none,
-    order(2018, 'failed', 27_000),
-    payment(800_020, 2018, 27_000, { status: 'rejected' }),
+    paidWith('card', order(2018, 'failed', 27_000)),
+    payment(800_020, 2018, 27_000, { status: 'rejected', method: 'card' }),
   ),
   single(
     'pagamento e pedido reembolsados',

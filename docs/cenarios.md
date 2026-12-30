@@ -13,6 +13,8 @@ Os dados estão em [`apps/server/test/scenarios.ts`](../apps/server/test/scenari
 
 O simulador serve todos os cenários juntos e o ciclo real (coleta, ledger, regra e banco) roda três vezes, nos minutos 0, 10 e 20, com tolerância de 5 minutos. Antes de cada rodada o cursor é apagado, então tudo é reentregue.
 
+O meio de pagamento simulado é Pix, exceto em "boleto vencido" (boleto) e "cartão recusado" (cartão de crédito). A regra não usa o meio para decidir.
+
 Cada **cobrança** (pagamento) recebe um rótulo sobre o que aconteceu no negócio, definido pelos fatos do cenário, e não pela resposta da regra. Como quem os escreveu conhecia a regra, não é uma avaliação independente:
 
 - **divergência:** houve dinheiro confirmado sem baixa além da tolerância. Continua sendo divergência se a baixa ou o reembolso vierem depois.
