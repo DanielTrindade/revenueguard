@@ -1,7 +1,7 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import { useRef } from 'react';
+import { useFilters } from '@/components/filter-state';
 import { PanelMessage } from '@/components/panel-message';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -12,15 +12,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  type Filterable,
-  type Filters,
-  filterValues,
-  matches,
-  parseFilters,
-  writeFilters,
-} from '@/lib/filters';
+import { type Filterable, type Filters, filterValues, matches } from '@/lib/filters';
 import { PRIORITY_FILTER_LABEL, ruleLabel } from '@/lib/labels';
+import { cn } from '@/lib/utils';
 
 /** Valor da opção "sem filtro"; não coincide com prioridade, moeda ou regra. */
 const ALL = 'todos';
@@ -35,7 +29,9 @@ function FilterSelect({
   value,
   onChange,
   ref,
+  className,
 }: {
+  className?: string;
   id: string;
   label: string;
   all: string;
@@ -46,7 +42,7 @@ function FilterSelect({
 }) {
   const items = [{ value: ALL, label: all }, ...options];
   return (
-    <Field className="min-w-0">
+    <Field className={cn('min-w-0', className)}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Select
         items={items}
@@ -54,11 +50,21 @@ function FilterSelect({
         onValueChange={(next) => onChange(next && next !== ALL ? next : undefined)}
       >
         <SelectTrigger ref={ref} id={id} className="w-full min-w-0">
-          <SelectValue />
+          <SelectValue>
+            {/* Nome longo termina em reticências; inteiro, aparece na lista aberta. */}
+            <span className="min-w-0 truncate">
+              {items.find((item) => item.value === (value ?? ALL))?.label}
+            </span>
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
+            <SelectItem
+              key={item.value}
+              value={item.value}
+              // O item gerado não quebra linha; um nome longo sairia cortado.
+              className="*:min-w-0 *:shrink *:whitespace-normal *:wrap-anywhere"
+            >
               {item.label}
             </SelectItem>
           ))}
@@ -77,17 +83,10 @@ export function FilteredQueue({
 }: {
   entries: (Filterable & { id: number; card: React.ReactNode })[];
 }) {
-  const params = useSearchParams();
-  const filters = parseFilters(params);
+  const { filters, apply } = useFilters();
   const first = useRef<HTMLButtonElement>(null);
   const shown = entries.filter((entry) => matches(entry, filters)).length;
   const filtering = Object.keys(filters).length > 0;
-
-  // Só o endereço muda: nada é pedido de novo ao servidor.
-  function apply(next: Filters) {
-    const query = writeFilters(params, next);
-    window.history.replaceState(null, '', query ? `?${query}` : window.location.pathname);
-  }
 
   function clear() {
     apply({});
@@ -97,12 +96,28 @@ export function FilteredQueue({
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-medium text-lg">Casos pendentes ({entries.length})</h2>
-      <p className="text-muted-foreground text-sm">
-        Trate na ordem da lista: pedidos cancelados primeiro, depois por moeda e, em cada uma, os de
-        maior valor.
+      {/* A contagem e o limpar ficam no título: à vista no celular, sem empurrar os seletores. */}
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium text-lg">
+          Casos pendentes ({filtering ? `${shown} de ${entries.length}` : entries.length})
+        </h2>
+        {filtering && (
+          <Button variant="outline" size="sm" onClick={clear}>
+            Limpar<span className="sr-only"> filtros</span>
+          </Button>
+        )}
+      </div>
+      {/* Sempre na árvore de acessibilidade, para o primeiro filtro também ser anunciado. */}
+      <p role="status" className="sr-only">
+        {filtering && `Mostrando ${shown} de ${entries.length} casos.`}
       </p>
-      <fieldset className="grid gap-3 sm:grid-cols-3">
+      {/* Com filtro, a frase é trocada, e não somada, para o primeiro cartão não descer. */}
+      <p className="text-muted-foreground text-sm">
+        {filtering
+          ? 'Trate na ordem da numeração, que é a da fila completa. O valor sob investigação considera todos os casos.'
+          : 'Trate na ordem da lista: pedidos cancelados primeiro, depois por moeda e, em cada uma, os de maior valor.'}
+      </p>
+      <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <legend className="sr-only">Filtrar casos pendentes</legend>
         <FilterSelect
           ref={first}
@@ -129,6 +144,7 @@ export function FilteredQueue({
         />
         <FilterSelect
           id="filter-rule"
+          className="col-span-2 sm:col-span-1"
           label="Regra"
           all="Todas"
           options={filterValues(entries, 'rule', filters.rule).map((value) => ({
@@ -139,18 +155,6 @@ export function FilteredQueue({
           onChange={(rule) => apply({ ...filters, rule })}
         />
       </fieldset>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        {/* Sempre no documento, para a contagem ser anunciada quando o filtro muda. */}
-        <p role="status" className="text-muted-foreground empty:hidden">
-          {filtering &&
-            `Mostrando ${shown} de ${entries.length}. A numeração é a da fila completa, e o valor sob investigação considera todos os casos.`}
-        </p>
-        {filtering && (
-          <Button variant="outline" size="sm" onClick={clear}>
-            Limpar filtros
-          </Button>
-        )}
-      </div>
       {shown === 0 && (
         <PanelMessage title="Nenhum caso com esses filtros">
           Há {entries.length === 1 ? '1 caso pendente' : `${entries.length} casos pendentes`} fora
