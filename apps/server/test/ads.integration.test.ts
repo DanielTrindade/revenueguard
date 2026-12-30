@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { MetaConfig } from '../src/adapters/meta.ts';
-import { runAdsCycle } from '../src/ads.ts';
+import { metaSource, runAdsCycle } from '../src/ads.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { createPool } from '../src/db/pool.ts';
 import { toCents } from '../src/domain/money.ts';
@@ -70,7 +70,7 @@ const totals = async () =>
 const events = async () => (await pool.query('SELECT 1 FROM source_events')).rowCount;
 
 test('grava um registro por campanha e dia, com moeda, janela e marca de simulado', async () => {
-  expect(await runAdsCycle(pool, config, now)).toEqual({
+  expect(await runAdsCycle(pool, metaSource(config), now)).toEqual({
     platform: 'meta',
     snapshots: 42,
     since: '2026-11-30',
@@ -93,17 +93,17 @@ test('grava um registro por campanha e dia, com moeda, janela e marca de simulad
 });
 
 test('só recoleta depois de um dia', async () => {
-  await runAdsCycle(pool, config, now);
-  expect(await runAdsCycle(pool, config, later(23))).toBeNull();
-  expect(await runAdsCycle(pool, config, later(24))).not.toBeNull();
+  await runAdsCycle(pool, metaSource(config), now);
+  expect(await runAdsCycle(pool, metaSource(config), later(23))).toBeNull();
+  expect(await runAdsCycle(pool, metaSource(config), later(24))).not.toBeNull();
 });
 
 // O período é apagado e regravado: se o evento repetido fosse ignorado, a tabela ficaria vazia.
 test('recoletar os mesmos dias regrava todas as linhas, sem duplicar eventos', async () => {
-  await runAdsCycle(pool, config, now);
+  await runAdsCycle(pool, metaSource(config), now);
   const before = await totals();
   expect(before.rows).toBe(42);
-  await runAdsCycle(pool, config, later(24));
+  await runAdsCycle(pool, metaSource(config), later(24));
   expect(await totals()).toEqual(before);
   const { rowCount } = await pool.query(
     'SELECT 1 FROM campaign_snapshots WHERE collected_at = $1',
@@ -114,14 +114,14 @@ test('recoletar os mesmos dias regrava todas as linhas, sem duplicar eventos', a
 });
 
 test('uma revisão da plataforma atualiza a linha e fica no ledger', async () => {
-  await runAdsCycle(pool, config, now);
+  await runAdsCycle(pool, metaSource(config), now);
   const before = await totals();
   const [first, second] = dataset.meta.insights;
   if (!first || !second) throw new Error('sem dados');
   first.spend = decimal(toCents(first.spend) + 100);
   // A segunda some: a plataforma deixou de informar aquela campanha no dia.
   dataset.meta.insights.splice(1, 1);
-  await runAdsCycle(pool, config, later(24));
+  await runAdsCycle(pool, metaSource(config), later(24));
   expect(await totals()).toEqual({
     rows: 41,
     spend: before.spend + 100 - toCents(second.spend),
@@ -130,13 +130,13 @@ test('uma revisão da plataforma atualiza a linha e fica no ledger', async () =>
 });
 
 test('falha na coleta preserva o que já estava gravado e permite repetir', async () => {
-  await runAdsCycle(pool, config, now);
+  await runAdsCycle(pool, metaSource(config), now);
   const before = await totals();
-  await expect(runAdsCycle(pool, { ...config, accessToken: 'errado' }, later(24))).rejects.toThrow(
-    'código 190',
-  );
+  await expect(
+    runAdsCycle(pool, metaSource({ ...config, accessToken: 'errado' }), later(24)),
+  ).rejects.toThrow('código 190');
   expect(await totals()).toEqual(before);
-  expect(await runAdsCycle(pool, config, later(25))).not.toBeNull();
+  expect(await runAdsCycle(pool, metaSource(config), later(25))).not.toBeNull();
 });
 
 test.each([
@@ -195,7 +195,7 @@ test('o worker não grava no log um token com quebra de linha', async () => {
 });
 
 test('o banco recusa a mesma campanha duas vezes no mesmo dia', async () => {
-  await runAdsCycle(pool, config, now);
+  await runAdsCycle(pool, metaSource(config), now);
   await expect(
     pool.query('INSERT INTO campaign_snapshots SELECT * FROM campaign_snapshots LIMIT 1'),
   ).rejects.toMatchObject({ code: '23505' });

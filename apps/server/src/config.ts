@@ -1,3 +1,4 @@
+import type { GoogleAdsConfig } from './adapters/google-ads.ts';
 import type { MetaConfig } from './adapters/meta.ts';
 import type { CorrectionConfig } from './corrections.ts';
 import type { CycleConfig } from './cycle.ts';
@@ -44,4 +45,29 @@ export function metaConfig(): MetaConfig | null {
   const accountId = required('META_AD_ACCOUNT_ID').replace(/^act_/, '');
   if (!/^\d+$/.test(accountId)) throw new Error('META_AD_ACCOUNT_ID precisa ser numérico');
   return { url, accessToken: required('META_ACCESS_TOKEN'), accountId };
+}
+
+/** `null` sem `GOOGLE_ADS_API_URL`, como na Meta: nenhum destino padrão recebe credenciais. */
+export function googleAdsConfig(): GoogleAdsConfig | null {
+  const url = process.env.GOOGLE_ADS_API_URL;
+  if (!url) return null;
+  const loginCustomerId = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID;
+  return {
+    url,
+    tokenUrl: required('GOOGLE_OAUTH_TOKEN_URL'),
+    clientId: required('GOOGLE_CLIENT_ID'),
+    clientSecret: required('GOOGLE_CLIENT_SECRET'),
+    refreshToken: required('GOOGLE_REFRESH_TOKEN'),
+    customerId: customerId('GOOGLE_ADS_CUSTOMER_ID', required('GOOGLE_ADS_CUSTOMER_ID')),
+    ...(loginCustomerId && {
+      loginCustomerId: customerId('GOOGLE_ADS_LOGIN_CUSTOMER_ID', loginCustomerId),
+    }),
+  };
+}
+
+/** O painel do Google mostra o ID com hífens; a API não os aceita. */
+function customerId(name: string, value: string): string {
+  const id = value.replaceAll('-', '');
+  if (!/^\d+$/.test(id)) throw new Error(`${name} precisa ser numérico`);
+  return id;
 }

@@ -1,3 +1,4 @@
+import { isTimeZone } from '../domain/day.ts';
 import { toCents, toCentsRounded } from '../domain/money.ts';
 import type { AdAccount, CampaignSnapshot } from '../domain/types.ts';
 import { getJson, PermanentHttpError } from './http.ts';
@@ -52,7 +53,9 @@ export async function fetchAdAccount(config: MetaConfig): Promise<AdAccount> {
   if (typeof body.currency !== 'string' || !/^[A-Z]{3}$/.test(body.currency)) {
     throw new Error('Meta: conta sem moeda válida');
   }
-  if (typeof body.timezone_name !== 'string') throw new Error('Meta: conta sem fuso');
+  if (typeof body.timezone_name !== 'string' || !isTimeZone(body.timezone_name)) {
+    throw new Error('Meta: conta sem fuso válido');
+  }
   return {
     platform: 'meta',
     accountId: config.accountId,
