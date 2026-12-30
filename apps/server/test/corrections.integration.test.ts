@@ -850,7 +850,7 @@ test('correção aplicada com pagamento que deixou de valer não conta', async (
 });
 
 test('a fila não compara centavos de moedas diferentes', async () => {
-  // Em BRL o 1018 vale 38.990 centavos; em USD o 1074 vale menos, mas vem depois pela moeda.
+  // Em USD o 1018 vale 38.990 centavos; em BRL o 1074 vale menos, mas vem antes pela moeda.
   const { cases } = await list('open');
   const [small, large] = [1074, 1018].map((id) => String(id));
   await pool.query(
