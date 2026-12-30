@@ -23,8 +23,7 @@ const databaseUrl =
 const now = new Date('2026-12-29T12:00:00Z');
 const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
 const nextDay = later(24 * 60);
-/** Nada escuta na porta 1: a conexão é recusada. */
-const DOWN = 'http://127.0.0.1:1';
+const META_ACCOUNT = createDataset(now).meta.account.id;
 
 const database = `rg_test_${randomBytes(6).toString('hex')}`;
 const admin = createPool(databaseUrl);
@@ -34,8 +33,11 @@ let simulator: FastifyInstance;
 let url: string;
 let config: CycleConfig;
 
-/** Status que a fonte passa a responder nos caminhos que começam por `path`. */
-let fault: { path: string; status: number; times: number } | undefined;
+/**
+ * O que a fonte passa a fazer nos caminhos que começam por `path`, depois de atender `skip`
+ * chamadas: responder com um status ou derrubar a conexão.
+ */
+let fault: { path: string; status: number | 'drop'; times: number; skip: number } | undefined;
 let received: string[];
 
 /** A escrita na loja responde `status`, com ou sem ter dado a baixa antes. */
@@ -74,10 +76,15 @@ beforeEach(async () => {
   });
   simulator.addHook('onRequest', async (request, reply) => {
     received.push(request.url);
-    if (fault && fault.times > 0 && request.url.startsWith(fault.path)) {
-      fault.times--;
-      return reply.code(fault.status).send({});
+    if (!fault || fault.times === 0 || !request.url.startsWith(fault.path)) return;
+    if (fault.skip > 0) {
+      fault.skip--;
+      return;
     }
+    fault.times--;
+    if (fault.status !== 'drop') return reply.code(fault.status).send({});
+    reply.hijack();
+    request.raw.destroy();
   });
   simulator.addHook('preHandler', async (request, reply) => {
     if (request.method !== 'PUT') return;
@@ -105,6 +112,27 @@ const order = (id: number) => {
   if (!found) throw new Error(`Pedido ${id} não existe`);
   return found;
 };
+
+/** Uma venda que ainda não foi coletada: aparece no banco se algo da coleta for gravado. */
+function newSale() {
+  const payment = dataset.payments.find((candidate) => candidate.id === 900_018);
+  if (!payment) throw new Error('sem dados');
+  const at = later(60).toISOString();
+  dataset.orders.push({ ...order(1018), id: 5000, date_modified_gmt: at.slice(0, 19) });
+  dataset.payments.push({
+    ...payment,
+    id: 905_000,
+    external_reference: 'WC-5000',
+    date_last_updated: at,
+  });
+}
+const newSaleStored = async () =>
+  (
+    await pool.query(
+      `SELECT (SELECT count(*)::int FROM orders WHERE external_id = '5000') AS orders,
+         (SELECT count(*)::int FROM payments WHERE external_id = '905000') AS payments`,
+    )
+  ).rows[0];
 
 /** Tudo o que uma coleta grava. Uma coleta que falha não muda nada disso. */
 const TABLES = [
@@ -135,17 +163,17 @@ const failure = (run: Promise<unknown>) =>
     },
   );
 
-const google = (base = url) =>
+const google = () =>
   googleSource({
-    url: base,
-    tokenUrl: `${base}/token`,
+    url,
+    tokenUrl: `${url}/token`,
     ...GOOGLE_SIMULATED,
     customerId: dataset.google.account.customerId,
     retryDelayMs: 1,
   });
-const meta = (base = url) =>
+const meta = () =>
   metaSource({
-    url: base,
+    url,
     accessToken: 'SIMULADO-meta',
     accountId: dataset.meta.account.id,
     retryDelayMs: 1,
@@ -155,33 +183,30 @@ type Source = {
   name: string;
   /** Caminho em que a falha é injetada. */
   path: string;
-  collect: (at: Date, base?: string) => Promise<unknown>;
+  /** Chamadas ao caminho atendidas antes da falha, para ela acontecer no meio da coleta. */
+  skip?: number;
+  collect: (at: Date) => Promise<unknown>;
 };
+const cycle = (at: Date) => runCycle(pool, config, at);
 const SOURCES: Source[] = [
+  { name: 'WooCommerce', path: '/wp-json/wc/v3/orders', collect: cycle },
+  { name: 'Mercado Pago', path: '/v1/payments/search', collect: cycle },
+  { name: 'Meta', path: '/v27.0/', collect: (at) => runAdsCycle(pool, meta(), at) },
   {
-    name: 'WooCommerce',
-    path: '/wp-json/wc/v3/orders',
-    collect: (at, base = url) =>
-      runCycle(pool, { ...config, woocommerce: { ...config.woocommerce, url: base } }, at),
+    name: 'Meta (insights)',
+    path: `/v27.0/act_${META_ACCOUNT}/insights`,
+    collect: (at) => runAdsCycle(pool, meta(), at),
   },
+  { name: 'Google (token)', path: '/token', collect: (at) => runAdsCycle(pool, google(), at) },
+  { name: 'Google (conta)', path: '/v26/', collect: (at) => runAdsCycle(pool, google(), at) },
   {
-    name: 'Mercado Pago',
-    path: '/v1/payments/search',
-    collect: (at, base = url) =>
-      runCycle(pool, { ...config, mercadoPago: { ...config.mercadoPago, url: base } }, at),
-  },
-  { name: 'Meta', path: '/v27.0/', collect: (at, base) => runAdsCycle(pool, meta(base), at) },
-  {
-    name: 'Google (token)',
-    path: '/token',
-    collect: (at, base) => runAdsCycle(pool, google(base), at),
-  },
-  {
-    name: 'Google (consulta)',
+    name: 'Google (gasto)',
     path: '/v26/',
-    collect: (at, base) => runAdsCycle(pool, google(base), at),
+    skip: 1,
+    collect: (at) => runAdsCycle(pool, google(), at),
   },
 ];
+const callsTo = (path: string) => received.filter((request) => request.startsWith(path)).length;
 
 /** 401 e 403 não se repetem; 429 e 503 são tentados quatro vezes. */
 const STATUSES = [
@@ -196,37 +221,49 @@ test.each(
 )(
   '$source.name com HTTP $status: $calls chamada(s), nada gravado, e a coleta seguinte funciona',
   async ({ source, status, calls }) => {
+    const { path, skip = 0 } = source;
     await source.collect(now);
     const before = await state();
+    newSale();
     received = [];
-    fault = { path: source.path, status, times: Number.POSITIVE_INFINITY };
+    fault = { path, status, times: Number.POSITIVE_INFINITY, skip };
 
     // O token do Google explica o 401 com texto próprio, sem o número.
     const reason =
       source.path === '/token' && status === 401 ? 'cliente OAuth recusado' : `HTTP ${status}`;
     expect(await failure(source.collect(nextDay))).toContain(reason);
-    expect(received.filter((request) => request.startsWith(source.path))).toHaveLength(calls);
+    expect(callsTo(path)).toBe(skip + calls);
     expect(await state()).toEqual(before);
 
     fault = undefined;
     expect(await source.collect(nextDay)).not.toBeNull();
+    // A venda nova era coletável: só a falha a deixou de fora.
+    if (source.collect === cycle) expect(await newSaleStored()).toEqual({ orders: 1, payments: 1 });
   },
 );
 
-test.each(SOURCES.filter(({ path }) => path !== '/v26/'))(
-  '$name fora do ar: nada gravado, e a coleta seguinte funciona',
+test.each(SOURCES)(
+  '$name fora do ar: 4 chamadas, nada gravado, e a coleta seguinte funciona',
   async (source) => {
+    const { path, skip = 0 } = source;
     await source.collect(now);
     const before = await state();
+    newSale();
+    received = [];
+    fault = { path, status: 'drop', times: Number.POSITIVE_INFINITY, skip };
 
-    expect(await failure(source.collect(nextDay, DOWN))).toContain('após 4 tentativas');
+    expect(await failure(source.collect(nextDay))).toContain('após 4 tentativas');
+    expect(callsTo(path)).toBe(skip + 4);
     expect(await state()).toEqual(before);
+
+    fault = undefined;
     expect(await source.collect(nextDay)).not.toBeNull();
+    if (source.collect === cycle) expect(await newSaleStored()).toEqual({ orders: 1, payments: 1 });
   },
 );
 
 test.each(SOURCES)('$name: um 429 passageiro não faz a coleta falhar', async (source) => {
-  fault = { path: source.path, status: 429, times: 1 };
+  fault = { path: source.path, status: 429, times: 1, skip: source.skip ?? 0 };
   expect(await source.collect(now)).not.toBeNull();
   expect(fault.times).toBe(0);
 });
@@ -286,7 +323,7 @@ async function correct(key: string) {
 
 // Sem resposta de sucesso não dá para saber se houve efeito: a loja é relida, e nada é reescrito.
 test.each([500, 502, 503, 504])(
-  'escrita com HTTP %i não se repete, e só a releitura a conclui',
+  'escrita com HTTP %i continua incerta e bloqueia nova escrita',
   async (status) => {
     await runCycle(pool, config, now);
     writeFault = { status, applied: false };
