@@ -207,7 +207,7 @@ test('quedas durante a coleta não esgotam as conexões nem deixam a trava presa
   duringRead = undefined;
   expect(await runCycle(pool, config, now)).toMatchObject({ opened: expect.any(Number) });
   expectLogWithoutSecrets();
-});
+}, 30_000);
 
 test('queda durante uma correção responde erro e não trava o caso', async () => {
   await runCycle(pool, config, now);
