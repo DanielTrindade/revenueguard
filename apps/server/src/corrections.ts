@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { fetchPayment, type MercadoPagoConfig } from './adapters/mercado-pago.ts';
 import {
   fetchOrder,
@@ -10,6 +10,7 @@ import {
   WRITE_TIMEOUT_MS,
   WriteRejectedError,
 } from './adapters/woocommerce.ts';
+import { connectWithin, REQUEST_DB_BUDGET_MS, type Session } from './db/pool.ts';
 import { checkCorrection } from './domain/correction.ts';
 import { SETTLED } from './domain/paid-without-settlement.ts';
 import type { Order, Payment } from './domain/types.ts';
@@ -62,8 +63,10 @@ export async function requestCorrection(
   pool: Pool,
   config: CorrectionConfig | null,
   request: CorrectionRequest,
+  dbBudgetMs = REQUEST_DB_BUDGET_MS,
 ): Promise<CorrectionRecord> {
-  const client = await pool.connect();
+  // As leituras da loja e do PSP têm limites próprios e não contam aqui.
+  const client = await connectWithin(pool, dbBudgetMs);
   let lock: string | undefined;
   try {
     let existing = await findByKey(client, request.idempotencyKey);
@@ -127,7 +130,7 @@ export async function requestCorrection(
 }
 
 async function attempt(
-  client: PoolClient,
+  client: Session,
   config: CorrectionConfig,
   request: CorrectionRequest,
   orderId: string,
@@ -220,7 +223,7 @@ async function attempt(
  * continua em aberto, e o índice impede nova escrita no caso, se a leitura falhar ou se ainda não
  * houver baixa dentro do prazo em que a escrita enviada pode chegar.
  */
-async function settleUnfinished(client: PoolClient, config: CorrectionConfig, orderId: string) {
+async function settleUnfinished(client: Session, config: CorrectionConfig, orderId: string) {
   // O prazo é avaliado antes da releitura, para ela nunca ser mais velha que a conclusão.
   const { rows } = await client.query<CorrectionRecord & { expired: boolean }>(
     `SELECT ${COLUMNS}, coalesce(settle_after <= clock_timestamp(), true) AS expired
@@ -249,7 +252,7 @@ async function settleUnfinished(client: PoolClient, config: CorrectionConfig, or
  * for o pagamento dela; senão a baixa é de outra origem, e `set_paid` já não tem como agir.
  */
 async function conclude(
-  client: PoolClient,
+  client: Session,
   id: number,
   order: OrderWithTransaction,
   paymentId: string,
@@ -270,7 +273,7 @@ async function targetProblem(config: CorrectionConfig | null) {
   return local && (await isSimulator(config.woocommerce)) ? null : 'target_not_simulator';
 }
 
-async function findCase(client: PoolClient, id: number) {
+async function findCase(client: Session, id: number) {
   const { rows } = await client.query<{
     status: string;
     paymentId: string;
@@ -286,7 +289,7 @@ async function findCase(client: PoolClient, id: number) {
   return rows[0];
 }
 
-async function findByKey(client: PoolClient, key: string) {
+async function findByKey(client: Session, key: string) {
   const { rows } = await client.query<CorrectionRecord>(
     `SELECT ${COLUMNS} FROM resolution_audit
      WHERE idempotency_key = $1
@@ -298,7 +301,7 @@ async function findByKey(client: PoolClient, key: string) {
 
 /** Registra a recusa de uma solicitação que não chegou a reservar a chave. */
 async function refuseNew(
-  client: PoolClient,
+  client: Session,
   request: CorrectionRequest,
   orderId: string | null,
   reason: string,
@@ -319,7 +322,7 @@ async function refuseNew(
 }
 
 async function save(
-  client: PoolClient,
+  client: Session,
   id: number,
   status: CorrectionStatus,
   reason: string | null,

@@ -69,11 +69,19 @@ Todas precisam passar; o padrão é recusar. A última é repetida logo antes da
 | Loja ou PSP fora antes de escrever    | `failed`, nada escrito                                |
 | Alvo deixa de ser o simulador         | `refused`, nada escrito; outra chave pode tentar      |
 | Timeout ou resposta perdida           | `uncertain`; releitura antes de qualquer nova escrita |
+| Banco sem resposta                    | Erro 500 e conexão fechada; a mesma chave reconcilia  |
 | Queda antes de `before`               | `pending` órfão, concluído como `failed`              |
 | Queda depois da escrita               | `pending` órfão, concluído pela releitura             |
 | Escrita que chega depois da releitura | Em aberto até `settle_after`; depois vira `applied`   |
 
+O tempo de banco de uma requisição soma no máximo 4 s (as chamadas à loja e ao PSP têm limites
+próprios). No estouro a conexão é fechada: antes da escrita, nada é escrito; depois, o que o banco
+recebeu ainda pode ser gravado, e repetir a chave só lê.
+
 ## Limites conhecidos
+
+- Se a rede até o banco sumir sem fechar a conexão, o servidor pode manter a trava do pedido até
+  perceber a queda, e novas solicitações respondem `correction_in_progress`.
 
 - Uma escrita que chegue depois de `settle_after`, já dada como `not_applied`, não é registrada. Uma
   nova escrita não repete o efeito, porque `set_paid` não age em pedido já baixado.
