@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { buildSimulator, type Dataset } from '@revenueguard/simulator';
+import { buildSimulator, createDataset, type Dataset } from '@revenueguard/simulator';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -15,7 +15,7 @@ const databaseUrl =
   process.env.DATABASE_URL ?? 'postgres://revenueguard:revenueguard@127.0.0.1:5432/revenueguard';
 const database = `rg_test_${randomBytes(6).toString('hex')}`;
 const admin = createPool(databaseUrl);
-const dataset: Dataset = { orders: [], payments: [], expected: [] };
+const dataset: Dataset = { meta: createDataset(NOW).meta, orders: [], payments: [], expected: [] };
 const charges = SCENARIOS.flatMap(({ name, charges }) =>
   charges.map((charge) => ({ name, ...charge })),
 );

@@ -17,3 +17,24 @@ export type Payment = {
   approvedAt: Date | null;
   updatedAt: Date;
 };
+
+export type AdAccount = {
+  platform: 'meta' | 'google';
+  accountId: string;
+  currency: string;
+  /** Fuso em que a plataforma fecha o dia. */
+  timezone: string;
+  simulated: boolean;
+};
+
+/** Números que a plataforma declara para uma campanha em um dia. Não são vendas confirmadas. */
+export type CampaignSnapshot = AdAccount & {
+  campaignId: string;
+  campaignName: string;
+  day: string;
+  attributionWindow: string;
+  spendCents: number;
+  /** Decimal em texto: a plataforma pode atribuir frações de conversão. */
+  conversions: string;
+  conversionValueCents: number;
+};

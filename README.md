@@ -10,12 +10,12 @@ O escopo, a arquitetura e as métricas estão no [brief do projeto](docs/revenue
 
 TypeScript, Next.js com shadcn/ui, Fastify e PostgreSQL, em um monólito modular com um worker.
 
-| Pasta            | Conteúdo                             |
-| ---------------- | ------------------------------------ |
-| `apps/server`    | Coleta, regras, worker e API         |
-| `apps/simulator` | WooCommerce e Mercado Pago fictícios |
-| `apps/web`       | Painel em Next.js e design system    |
-| `docs`           | Brief, correção e cenários           |
+| Pasta            | Conteúdo                          |
+| ---------------- | --------------------------------- |
+| `apps/server`    | Coleta, regras, worker e API      |
+| `apps/simulator` | Loja, PSP e Meta fictícios        |
+| `apps/web`       | Painel em Next.js e design system |
+| `docs`           | Brief, correção e cenários        |
 
 ## Desenvolvimento
 
@@ -43,9 +43,45 @@ O painel mostra o valor sob investigação, os casos na ordem em que devem ser t
 
 O simulador cria 100 pedidos fictícios, com 3 pagos sem baixa que somam R$ 1.200,00, um deles já cancelado. Sem `--once`, o worker repete a cada 3 minutos.
 
+### Reconstruir o estado a partir do ledger
+
+`source_events` guarda cada versão de pedido e pagamento que a coleta recebeu. `orders` e `payments` são só o estado atual, e podem ser refeitos a partir dele, sem consultar a loja nem o PSP:
+
+```bash
+pnpm db:rebuild
+```
+
+Para cada pedido e pagamento vale o evento com a data mais nova na origem; no empate, o que chegou por último. O comando informa quantas linhas inseriu ou corrigiu, e uma segunda execução informa zero.
+
+- Só altera `orders` e `payments`. Não apaga linhas nem toca em casos, auditoria, execuções ou cursores, e não concilia: os casos são reavaliados no próximo `pnpm worker --once`.
+- Roda em uma única transação, com a mesma trava da coleta: espera o ciclo em andamento, e um ciclo que comece nesse intervalo é pulado.
+- Se houver pedido ou pagamento sem nenhum evento no ledger, falha sem alterar nada e informa os IDs.
+- Recupera apenas o que passou pela coleta. Não substitui backup do banco.
+- Não refaz `campaign_snapshots`: os anúncios vêm da recoleta diária.
+
+Duas limitações vêm de a coleta só atualizar o estado quando recebe um evento novo:
+
+- Se um pedido ou pagamento volta a um estado já registrado, com a mesma data de origem, o retorno é tratado como reentrega e ignorado.
+- Uma linha de `orders` ou `payments` alterada por fora não se conserta com a coleta seguinte, se ela trouxer o mesmo evento. Só `pnpm db:rebuild` a restaura.
+
 ### Medir a regra
 
 `pnpm test:integration scenarios` roda o ciclo completo sobre 30 cenários simulados e rotulados. Os números, com os denominadores e o que a regra deixa passar, estão em [`docs/cenarios.md`](docs/cenarios.md).
+
+### Anúncios da Meta (simulados)
+
+Com `META_API_URL`, `META_ACCESS_TOKEN` e `META_AD_ACCOUNT_ID` como no `.env.example`, o `pnpm worker` também coleta, uma vez por dia, gasto e compras atribuídas dos últimos 30 dias, por campanha e dia, em `campaign_snapshots`. Ainda não há regra nem tela que use esses dados.
+
+```sql
+SELECT campaign_name, currency, attribution_window, sum(spend_cents) AS gasto_centavos,
+       sum(conversion_value_cents) AS valor_atribuido_centavos
+FROM campaign_snapshots
+GROUP BY campaign_name, currency, attribution_window;
+```
+
+"Valor atribuído" é o que a plataforma declara, não pagamento confirmado. A janela é `7d_click` e conta só a ação `offsite_conversion.fb_pixel_purchase`. A conexão com uma conta real está pendente: falta validar nela o envio do token no cabeçalho, esse `action_type` e o formato das respostas.
+
+Pendência: campanhas arquivadas ou excluídas podem deixar de vir na resposta e sumir na recoleta, que substitui o período inteiro. O gasto e as conversões delas sairiam dos totais. Falta confirmar em conta real e, se for o caso, pedir esses estados na consulta. Configuração incompleta da Meta é registrada pelo worker, que segue só com pedidos e pagamentos.
 
 ### Aprovar uma correção pelo painel
 
@@ -88,6 +124,7 @@ Três limites:
 | `pnpm dev`                    | App web em `http://127.0.0.1:3000`   |
 | `pnpm build`                  | Build de produção                    |
 | `pnpm check`                  | Lint, typecheck e testes, como no CI |
+| `pnpm db:rebuild`             | Refaz o estado a partir do ledger    |
 | `pnpm lint:fix`               | Corrige formatação e lint            |
 | `pnpm test:integration`       | Ciclo completo contra o PostgreSQL   |
 | `pnpm test:watch`             | Testes em modo contínuo              |
