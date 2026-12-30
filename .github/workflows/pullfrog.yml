@@ -1,0 +1,47 @@
+name: Pullfrog
+
+# Review automático de PR. O Pullfrog só dispara este workflow a partir do branch
+# padrão. Um único passo, sem primeira passada e sem fallback. Ver docs/pullfrog.md.
+
+run-name: ${{ inputs.name || github.workflow }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        type: string
+        description: Prompt do agente
+      name:
+        type: string
+        description: Nome da execução
+
+permissions:
+  contents: read
+
+jobs:
+  pullfrog:
+    name: Agente
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Baixa o repositório
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Review (GPT-6.3 Astra)
+        uses: pullfrog/pullfrog@2f86ccc4bc9f22dbb0403dd2e372e918d867e6bd # v0.1.191
+        env:
+          # Variável de ambiente, e não `model:`, porque ela vence o modelo
+          # escolhido no console.
+          PULLFROG_MODEL: openai/gpt-6.3-astra
+        with:
+          prompt: ${{ inputs.prompt }}
+          effort: medium
+          push: restricted
+          shell: restricted
+          timeout: 30m
