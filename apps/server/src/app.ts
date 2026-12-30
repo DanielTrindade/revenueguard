@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { type CorrectionConfig, type CorrectionRecord, requestCorrection } from './corrections.ts';
+import { errorCode } from './db/pool.ts';
 import { SETTLED } from './domain/paid-without-settlement.ts';
 
 const STATUSES = ['open', 'investigating', 'resolved', 'false_positive'];
@@ -52,7 +53,7 @@ export function buildApi(
         at: new Date(),
         error: 'request_failed',
         route: request.routeOptions.url,
-        code: error.code ?? error.name,
+        code: errorCode(error),
       }),
     );
   });

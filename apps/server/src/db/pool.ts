@@ -8,19 +8,29 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (value) => {
 });
 
 /**
- * Sem limite, conectar a um banco fora do ar pode esperar minutos pelo sistema operacional. Vale
- * também para a espera por uma conexão livre do pool.
+ * Sem limite, conectar a um banco fora do ar pode esperar minutos pelo sistema operacional. Fica
+ * abaixo dos 5 s do painel, para ele receber o erro da API. Vale também para a espera por uma
+ * conexão livre do pool.
  */
-const CONNECT_TIMEOUT_MS = 10_000;
+const CONNECT_TIMEOUT_MS = 3_000;
 
-export function createPool(
-  connectionString: string,
-  { connectTimeoutMs = CONNECT_TIMEOUT_MS }: { connectTimeoutMs?: number } = {},
-): pg.Pool {
+/** O `pg` não dá código ao estouro desse limite, só a mensagem: na conexão nova e na fila. */
+const CONNECT_TIMEOUTS = new Set([
+  'Connection terminated due to connection timeout',
+  'timeout exceeded when trying to connect',
+]);
+
+/** O que registrar de um erro do banco: a mensagem pode citar o usuário. */
+export function errorCode(error: Error & { code?: string }): string {
+  if (CONNECT_TIMEOUTS.has(error.message)) return 'DB_CONNECT_TIMEOUT';
+  return error.code ?? error.name;
+}
+
+export function createPool(connectionString: string): pg.Pool {
   const pool = new pg.Pool({
     connectionString,
     max: 5,
-    connectionTimeoutMillis: connectTimeoutMs,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
   });
   // Sem ouvinte, o `error` de uma conexão derrubada encerra o processo. O pool só ouve as ociosas,
   // daí um ouvinte em cada conexão; o do pool fica vazio para não registrar a mesma queda duas vezes.

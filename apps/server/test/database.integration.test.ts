@@ -16,7 +16,7 @@ import {
 import { buildApi } from '../src/app.ts';
 import { type CycleConfig, runCycle } from '../src/cycle.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { createPool } from '../src/db/pool.ts';
+import { createPool, errorCode } from '../src/db/pool.ts';
 
 const databaseUrl =
   process.env.DATABASE_URL ?? 'postgres://revenueguard:revenueguard@127.0.0.1:5432/revenueguard';
@@ -132,18 +132,34 @@ test('com o banco fora, a API responde erro e depois volta sem reiniciar', async
   expectLogWithoutSecrets();
 });
 
-test('banco que não responde à conexão vira erro em vez de espera sem fim', async () => {
+test('banco que não responde à conexão vira erro da API antes de o painel desistir', async () => {
   const sockets: Socket[] = [];
   const silent = createServer((socket) => sockets.push(socket));
   await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
   const { port } = silent.address() as AddressInfo;
-  const stuck = createPool(`postgres://u:p@127.0.0.1:${port}/x`, { connectTimeoutMs: 200 });
+  const stuck = createPool(`postgres://u:p@127.0.0.1:${port}/x`);
+  const stuckApi = buildApi(stuck);
   try {
-    await expect(stuck.query('SELECT 1')).rejects.toThrow('timeout');
+    const started = Date.now();
+    expect((await stuckApi.inject({ url: '/cases' })).statusCode).toBe(500);
+    // O painel desiste em 5 s.
+    expect(Date.now() - started).toBeLessThan(4500);
+    expect(logged.mock.calls.join()).toContain('"code":"DB_CONNECT_TIMEOUT"');
   } finally {
+    await stuckApi.close();
     await stuck.end();
     for (const socket of sockets) socket.destroy();
     silent.close();
+  }
+});
+
+test('espera por conexão livre tem o mesmo código', async () => {
+  const held = await Promise.all(Array.from({ length: 5 }, () => pool.connect()));
+  try {
+    const error = await pool.query('SELECT 1').catch((e: Error) => e);
+    expect(errorCode(error as Error)).toBe('DB_CONNECT_TIMEOUT');
+  } finally {
+    for (const client of held) client.release();
   }
 });
 
