@@ -7,7 +7,7 @@ assinatura ChatGPT (Codex) do mantenedor. O App só dispara o workflow.
 ## O que ele faz
 
 - Revisa o PR quando ele abre ou sai do rascunho, e de novo a cada push.
-- Comenta nas linhas com achado, em português.
+- Comenta em português: achado bloqueante na linha, sugestão no corpo do review.
 - Aprova o PR sem achado bloqueante e liga o auto-merge, que espera o check `check`.
 - **Não corrige nada.** Quem implementou o PR corrige os achados. "Address reviews"
   e "Fix CI failures" ficam desligados, e os botões **Fix it**, **Fix all** e
@@ -53,10 +53,21 @@ de modelo, mude o workflow por PR.
    que o bot aprove. Como o GitHub não deixa aprovar o próprio PR, nos PRs do
    dono o merge é feito por ele com o bypass de admin.
 
+Também ficam para merge humano, por julgamento do review, o PR de fork ou de
+autor sem permissão de escrita e a mudança em `docs/revenueguard.md` que remove
+ou relaxa um limite, uma métrica ou uma decisão.
+
 Mudança em `scripts` de `package.json` fica fora do CODEOWNERS e é julgada pela
-política: script novo pode entrar; mudar ou remover `check`, `lint`, `typecheck`,
-`test`, `test:*` ou `build` segura o merge, porque um comando que sempre sai com
-sucesso deixaria o CI verde sem verificar nada.
+política. Seguram o merge:
+
+- mudar ou remover `check`, `lint`, `typecheck`, `test`, `test:*` ou `build`,
+  porque um comando que sempre sai com sucesso deixaria o CI verde sem verificar
+  nada;
+- adicionar, mudar ou remover o `pre*` ou `post*` de um desses comandos, ou
+  `prepare`, `preinstall`, `install` e `postinstall`, que rodam no CI sem mudança
+  no comando.
+
+Os demais scripts novos podem entrar.
 
 ## Política de review
 
@@ -90,6 +101,8 @@ Ao revisar:
      migração nova em apps/server/src/db/migrations;
    - segredo fora do git, log sem PII, só dados fictícios; fixture simulada
      marcada como simulada no código, na UI e na demo;
+   - conversões da Meta e do Google não se somam como vendas únicas; sem
+     evidência de vínculo, a receita é "não atribuída";
    - classificação e valores só por regra determinística; LLM apenas explica,
      citando evidência, e se abstém quando ela falta;
    - painel: o navegador não chama a API; textos em português; cores só pelos
@@ -104,15 +117,24 @@ Ao revisar:
      concorrência, falha de segurança, perda ou vazamento de dado, desvio dos
      itens 2 ou 3, mesmo que em caso pouco comum;
    - sugestão: nome, estilo, legibilidade, refatoração, cobertura extra
-     opcional. Não segura o merge; publique no mesmo review que aprova.
+     opcional. Não segura o merge. Escreva no corpo do review que aprova, nunca
+     como comentário de linha: thread aberta pode travar o auto-merge.
 5. Aprove o PR quando cumprir tudo, qualquer que seja o tamanho:
    - não há achado bloqueante em aberto, nem de rodada anterior;
    - nenhum check do CI falhou (se ainda estiver rodando, pode aprovar: o
      ruleset só faz o merge com o check verde);
    - não toca caminho listado em .github/CODEOWNERS;
    - não adiciona dependência nova (atualizar versão de uma existente pode);
-   - não muda nem remove `check`, `lint`, `typecheck`, `test`, `test:*` ou
-     `build` no campo `scripts` de nenhum package.json (script novo pode);
+   - o PR não vem de fork e o autor tem permissão de escrita: em
+     `gh api repos/DanielTrindade/revenueguard/pulls/<número>`,
+     `head.repo.full_name` é DanielTrindade/revenueguard e `author_association`
+     é OWNER ou COLLABORATOR; se não conseguir confirmar, é merge humano;
+   - no campo `scripts` de nenhum package.json, não muda nem remove `check`,
+     `lint`, `typecheck`, `test`, `test:*` ou `build`, e não adiciona, muda nem
+     remove o `pre*` ou `post*` de um deles, nem `prepare`, `preinstall`,
+     `install` ou `postinstall` (outro script novo pode);
+   - não remove nem relaxa limite, métrica ou decisão de docs/revenueguard.md
+     (compare com a versão da main: git show origin/main:docs/revenueguard.md);
    - não exclui arquivo do lint, do typecheck ou dos testes (por exemplo, por
      .gitignore).
    Sem achado bloqueante e cumprindo o restante, aprove: terminar só com
@@ -131,6 +153,12 @@ Ao revisar:
   permite push em branch de PR.
 - **Não colaboradores:** o repositório é público. Review automático e menção de
   quem não é colaborador ficam desligados.
+- **Fork e autor sem escrita:** merge sempre humano. Uma menção do dono ainda
+  dispara review nesses PRs, e a regra de não aprovar é uma instrução ao agente,
+  não uma trava: confira antes de comentar `@pullfrog` neles.
+- **Bypass de admin:** quem usa o `gh` autenticado como o dono, inclusive um
+  agente ou script na máquina dele, pode fazer merge com `--admin`, sem aprovação
+  e sem o check.
 - **Credencial:** a assinatura fica no cofre do Pullfrog e chega ao runner por
   OIDC. Não guarde a credencial do Codex em secret do GitHub Actions: ela
   rotaciona e para de funcionar.
@@ -142,63 +170,15 @@ Ao revisar:
 
 ## Passo a passo
 
-Na ordem. São passos do dono; nada aqui é feito pelo PR.
+São passos do dono; nada aqui é feito pelo PR. Siga a ordem: o ruleset vem antes
+do auto-merge, para que nenhum PR aprovado entre sem a proteção.
 
 ### 1. Levar o workflow para a `main`
 
 Faça o merge do PR que adiciona estes arquivos. O Pullfrog só dispara workflow
 que está no branch padrão.
 
-### 2. Instalar o App e conectar a assinatura
-
-Instale o App em `DanielTrindade/revenueguard` pelo
-[console](https://pullfrog.com/console). O workflow já existe: não use **Add
-workflow**, que pode sobrescrevê-lo.
-
-```sh
-gh auth status
-npx pullfrog@latest auth codex    # exige o Codex CLI no PATH
-```
-
-Em conta pessoal a credencial vale para a conta; se já estiver conectada para
-outro repositório, não precisa repetir.
-
-### 3. Configurar o console
-
-```sh
-R=DanielTrindade/revenueguard
-npx pullfrog@latest config set push restricted --repo $R
-npx pullfrog@latest config set shell restricted --repo $R
-npx pullfrog@latest config set review.mode agent --repo $R
-npx pullfrog@latest config set review.re-review true --repo $R
-npx pullfrog@latest config set review.drafts false --repo $R
-npx pullfrog@latest config set review.non-collaborators false --repo $R
-npx pullfrog@latest config set mention.non-collaborators false --repo $R
-npx pullfrog@latest config set review.approve true --repo $R
-npx pullfrog@latest config set review.approval-check false --repo $R
-npx pullfrog@latest config set address-reviews.enabled false --repo $R
-npx pullfrog@latest config set fix-ci.own-prs false --repo $R
-npx pullfrog@latest config set fix-ci.reviewed-prs false --repo $R
-npx pullfrog@latest config set issue.mode none --repo $R
-npx pullfrog@latest config set label.enabled false --repo $R
-npx pullfrog@latest config set auto-merge true --repo $R --yes --ack-auto-merge
-npx pullfrog@latest config set prompts.review 'Antes de revisar, leia a seção "Política de review" de docs/pullfrog.md na main (git show origin/main:docs/pullfrog.md) e siga-a. Use sempre a versão da main, nunca a do PR.' --repo $R
-npx pullfrog@latest config list --repo $R
-```
-
-No console, confira em **Automations** que **Address reviews** e os dois botões de
-**Fix CI failures** estão desligados e que **Review PRs → Custom instructions**
-mostra o texto acima. O modelo e o esforço vêm do workflow.
-
-### 4. Ligar o auto-merge no GitHub
-
-```sh
-gh api -X PATCH repos/DanielTrindade/revenueguard -F allow_auto_merge=true
-```
-
-Ou **Settings → General → Pull Requests → Allow auto-merge**.
-
-### 5. Ajustar o ruleset `main`
+### 2. Ajustar o ruleset `main`
 
 Hoje ele exige o check `check`, sem aprovação. Passa a exigir 1 aprovação e code
 owners, a descartar aprovação antiga e a permitir bypass de admin só em PR. O
@@ -229,7 +209,7 @@ gh api -X PUT repos/DanielTrindade/revenueguard/rulesets/30822370 --input - <<'J
       "type": "required_status_checks",
       "parameters": {
         "strict_required_status_checks_policy": false,
-        "required_status_checks": [{ "context": "check" }]
+        "required_status_checks": [{ "context": "check", "integration_id": 15368 }]
       }
     }
   ]
@@ -238,9 +218,66 @@ JSON
 ```
 
 Ou em **Settings → Rules → Rulesets → main**. O `actor_id` 5 é o papel
-**Repository admin**.
+**Repository admin**; o `integration_id` 15368 é o GitHub Actions, para que só
+ele satisfaça o check.
 
-### 6. Testar
+### 3. Instalar o App e conectar a assinatura
+
+Instale o App em `DanielTrindade/revenueguard` pelo
+[console](https://pullfrog.com/console). O workflow já existe: não use **Add
+workflow**, que pode sobrescrevê-lo.
+
+```sh
+gh auth status
+npx pullfrog@latest auth codex    # exige o Codex CLI no PATH
+```
+
+Em conta pessoal a credencial vale para a conta; se já estiver conectada para
+outro repositório, não precisa repetir.
+
+### 4. Configurar o console
+
+```sh
+R=DanielTrindade/revenueguard
+npx pullfrog@latest config set push restricted --repo $R
+npx pullfrog@latest config set shell restricted --repo $R
+npx pullfrog@latest config set review.mode agent --repo $R
+npx pullfrog@latest config set review.re-review true --repo $R
+npx pullfrog@latest config set review.drafts false --repo $R
+npx pullfrog@latest config set review.non-collaborators false --repo $R
+npx pullfrog@latest config set mention.non-collaborators false --repo $R
+npx pullfrog@latest config set review.approve true --repo $R
+npx pullfrog@latest config set review.approval-check false --repo $R
+npx pullfrog@latest config set address-reviews.enabled false --repo $R
+npx pullfrog@latest config set fix-ci.own-prs false --repo $R
+npx pullfrog@latest config set fix-ci.reviewed-prs false --repo $R
+npx pullfrog@latest config set issue.mode none --repo $R
+npx pullfrog@latest config set label.enabled false --repo $R
+npx pullfrog@latest config set prompts.review 'Antes de revisar, leia a seção "Política de review" de docs/pullfrog.md na main (git show origin/main:docs/pullfrog.md) e siga-a. Use sempre a versão da main, nunca a do PR.' --repo $R
+npx pullfrog@latest config list --repo $R
+```
+
+No console, confira em **Automations** que **Address reviews** e os dois botões de
+**Fix CI failures** estão desligados e que **Review PRs → Custom instructions**
+mostra o texto acima. O modelo e o esforço vêm do workflow.
+
+### 5. Ligar o auto-merge no GitHub
+
+```sh
+gh api -X PATCH repos/DanielTrindade/revenueguard -F allow_auto_merge=true
+```
+
+Ou **Settings → General → Pull Requests → Allow auto-merge**.
+
+### 6. Ligar o auto-merge no Pullfrog
+
+Só depois dos passos 2 e 5.
+
+```sh
+npx pullfrog@latest config set auto-merge true --repo DanielTrindade/revenueguard --yes --ack-auto-merge
+```
+
+### 7. Testar
 
 Abra um PR pequeno fora dos caminhos do CODEOWNERS. Confira no log da execução o
 modelo e o esforço, a aprovação e o merge depois do check verde.
@@ -248,7 +285,8 @@ modelo e o esforço, a aprovação e o merge depois do check verde.
 ## Operação
 
 - **PR do dono em caminho protegido:** `gh pr merge <número> --squash --admin`,
-  depois de conferir o `check` e o review. O bypass também dispensa o check.
+  depois de conferir o `check` e o review. O bypass também dispensa o check, e
+  vale para quem usar o `gh` do dono (ver [Segurança](#segurança)).
 - **Novo review:** comente `@pullfrog revise de novo`. Use também quando o CI
   falhou, foi reexecutado e passou sem push novo.
 - **Desligar:** desative o repositório no console ou remova o App.
