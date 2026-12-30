@@ -31,6 +31,10 @@ prazo do envio tiver passado. Nova escrita exige chave nova.
 - Antes do envio, grava-se `settle_after`: identificação do simulador (5 s), timeout de escrita
   (10 s) e margem (60 s). Antes disso, a tentativa sem baixa fica em aberto e o pedido não aceita
   outra escrita.
+- Pedido cancelado que já registra uma transação não é reativado: `cancelled_after_settlement` se
+  for a deste pagamento (a baixa já aconteceu), `cancelled_with_transaction` se for outra.
+- Na releitura, um pedido cancelado depois do envio com a transação deste pagamento também conta
+  como baixa confirmada.
 - Uma baixa só é da tentativa se o `transaction_id` do pedido for o pagamento dela. Senão, ela
   termina `already_settled` com o motivo `settled_by_other_transaction`.
 
@@ -49,8 +53,11 @@ durante chamadas HTTP.
 7. Grava `before` e `settle_after` (antes de escrever).
 8. Identifica o simulador de novo. Falhou: `refused` (`target_not_simulator`), nada é escrito.
    Passou: uma única escrita, sem nova tentativa e sem seguir redirecionamento.
-9. Sucesso com a transação deste pagamento: `applied` com `after`. Qualquer outra resposta: `uncertain`, relê o pedido e, se houver
-   baixa, `applied`; se a loja rejeitou (4xx) e não há baixa, `failed`; senão continua `uncertain`.
+9. Sucesso com a transação deste pagamento: `applied` com `after`. Recusa explícita (4xx, ou
+   resposta com o pedido ainda cancelado): relê só para registrar e termina `write_rejected`, como
+   `already_settled` se a loja deu baixa por conta própria e `failed` nos demais casos. Nunca
+   `applied`. Sem resposta confiável: `uncertain`, relê o pedido e, se houver baixa, `applied`; senão
+   continua `uncertain`.
 
 O caso não muda aqui. Quem o resolve é o ciclo seguinte, ao coletar o pedido com baixa.
 
@@ -86,9 +93,30 @@ recebeu ainda pode ser gravado, e repetir a chave só lê.
 - Uma escrita que chegue depois de `settle_after`, já dada como `not_applied`, não é registrada. Uma
   nova escrita não repete o efeito, porque `set_paid` não age em pedido já baixado.
 - Caso com reembolso parcial não pode ser corrigido (`payment_refunded`).
+- A escrita não é condicional ao estado lido. Se a loja der baixa e cancelar entre a leitura e a
+  escrita, quem impede a reativação é o simulador, que ignora `set_paid` em pedido cancelado com
+  transação.
+- Se a loja der baixa sozinha com a mesma transação e a resposta do PUT se perder, a releitura não
+  distingue essa baixa da desta escrita: a tentativa termina `applied` e o valor conta como
+  reconciliado pela correção. Se a loja também cancelar o pedido (a corrida acima), ele ainda é lido
+  como `applied`, mas não conta como reconciliado.
 - Uma tentativa `uncertain` só é concluída quando alguém repete a solicitação; o worker não a revisa.
 - O simulador guarda os pedidos em memória. Se for reiniciado depois de uma correção e antes da
   coleta, o caso segue aberto e uma nova correção é recusada como `already_corrected`.
+
+### Num WooCommerce real
+
+Leitura do código do `trunk` do WooCommerce (controlador REST de pedidos), sem teste em loja:
+
+- `set_paid` só age se `needs_payment()`, que por padrão vale para `pending` e `failed` e pode ser
+  alterado por plugin. Pedido cancelado ou em espera não mudaria de status, ao contrário do
+  simulador, e a correção dele não funcionaria.
+- `transaction_id` é gravado mesmo quando `set_paid` não age. Um pedido nunca pago, já cancelado ou
+  em espera e cancelado depois, passaria a registrar a transação, e a regra o trataria como
+  cancelado depois da baixa.
+- Não há escrita condicional ao estado lido.
+
+Ligar a correção a uma loja real exige resolver esses três pontos antes.
 
 ## Aprovação pelo painel
 
@@ -131,8 +159,9 @@ chave antiga e só recebe o resultado já registrado.
 "Consultar de novo" reenvia a mesma chave, que faz no máximo uma escrita. Se a API recusa a
 solicitação antes de registrar (HTTP 4xx sem tentativa), nada foi escrito e a tela mostra falha.
 
-Não há ação quando a última verificação não reavaliou o caso, quando há reembolso parcial, quando a
-correção já foi aplicada ou quando outro caso visível do mesmo pedido tem tentativa em aberto.
+Não há ação quando a última verificação não reavaliou o caso, quando há reembolso parcial, quando o
+pedido cancelado registra a transação de outra cobrança, quando a correção já foi aplicada ou quando
+outro caso visível do mesmo pedido tem tentativa em aberto.
 
 ### Reconciliado
 

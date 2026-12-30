@@ -23,6 +23,7 @@ const order = (changes: Partial<Order> = {}): Order => ({
   status: 'pending',
   currency: 'BRL',
   totalCents: 10_000,
+  transactionId: '',
   updatedAt: minutesAgo(61),
   ...changes,
 });
@@ -84,3 +85,31 @@ test.each([
 ] as const)('sem evidência suficiente se abstém: %s', (reason, paid, target) => {
   expect(evaluate(paid, target, context)).toEqual({ kind: 'inconclusive', reason });
 });
+
+const cancelledWith = (transactionId: string) => order({ status: 'cancelled', transactionId });
+
+test('cancelado depois da baixa deste pagamento não é divergência', () => {
+  const verdict = { kind: 'ok', reason: 'cancelled_after_settlement' };
+  expect(evaluate(payment(), cancelledWith('p1'), context)).toEqual(verdict);
+  // A baixa já aconteceu: nem a tolerância nem uma mudança no total trazem o alerta de volta.
+  expect(evaluate(payment({ approvedAt: minutesAgo(1) }), cancelledWith('p1'), context)).toEqual(
+    verdict,
+  );
+  expect(evaluate(payment(), { ...cancelledWith('p1'), totalCents: 1 }, context)).toEqual(verdict);
+});
+
+test('cancelado com a transação de outra cobrança segue como divergência deste pagamento', () => {
+  expect(evaluate(payment(), cancelledWith('p2'), context)).toMatchObject({
+    kind: 'divergent',
+    priority: 'critical',
+  });
+});
+
+test.each(['pending', 'on-hold', 'failed'])(
+  'em %s, a transação gravada não prova a baixa',
+  (status) => {
+    expect(evaluate(payment(), order({ status, transactionId: 'p1' }), context)).toMatchObject({
+      kind: 'divergent',
+    });
+  },
+);

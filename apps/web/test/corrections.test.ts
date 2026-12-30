@@ -79,6 +79,20 @@ describe('ação proposta', () => {
     });
   });
 
+  const cancelled = (orderTransactionId: string) => {
+    const base = exceptionCase();
+    const order = { ...base.evidence.order, status: 'cancelled' };
+    return { ...base, orderTransactionId, evidence: { ...base.evidence, order } };
+  };
+
+  test('não oferece reativar o pedido cancelado que registra outra cobrança', () => {
+    expect(proposalFor(cancelled('900600'))).toEqual(blocked('cancelled_with_transaction'));
+  });
+
+  test('segue oferecendo no cancelado sem transação', () => {
+    expect(proposalFor(cancelled(''))).toEqual({ kind: 'offer' });
+  });
+
   test('explica por que não pode corrigir', () => {
     expect(proposalFor(exceptionCase(), { staleReason: 'order_not_found' })).toEqual(
       blocked('stale_evidence'),
@@ -133,9 +147,9 @@ describe('estados e motivos', () => {
         'settled_otherwise',
       );
     }
-    expect(attribution({ ...applied, resolution: 'payment_not_effective' })).toBe(
-      'payment_not_effective',
-    );
+    for (const resolution of ['payment_not_effective', 'cancelled_after_settlement'] as const) {
+      expect(attribution({ ...applied, resolution })).toBe(resolution);
+    }
   });
 
   test('aviso de dúvida some quando outra tentativa passa a ser a atual', () => {
@@ -173,6 +187,8 @@ describe('estados e motivos', () => {
       'payment_order_mismatch',
       'amount_mismatch',
       'order_status_unknown',
+      'cancelled_after_settlement',
+      'cancelled_with_transaction',
       'idempotency_key_reused',
       'correction_in_progress',
       'previous_outcome_unknown',
