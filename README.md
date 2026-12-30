@@ -43,6 +43,21 @@ O painel mostra o valor sob investigação, os casos na ordem em que devem ser t
 
 O simulador cria 100 pedidos fictícios, com 3 pagos sem baixa que somam R$ 1.200,00, um deles já cancelado. Sem `--once`, o worker repete a cada 3 minutos.
 
+### Reconstruir o estado a partir do ledger
+
+`source_events` guarda cada versão de pedido e pagamento que a coleta recebeu. `orders` e `payments` são só o estado atual, e podem ser refeitos a partir dele, sem consultar a loja nem o PSP:
+
+```bash
+pnpm db:rebuild
+```
+
+Para cada pedido e pagamento vale o evento com a data mais nova na origem; no empate, o que chegou por último. O comando informa quantas linhas inseriu ou corrigiu, e uma segunda execução informa zero.
+
+- Só altera `orders` e `payments`. Não apaga linhas nem toca em casos, auditoria, execuções ou cursores, e não concilia: os casos são reavaliados no próximo `pnpm worker --once`.
+- Roda em uma única transação, com a mesma trava da coleta: espera o ciclo em andamento, e um ciclo que comece nesse intervalo é pulado.
+- Se houver pedido ou pagamento sem nenhum evento no ledger, falha sem alterar nada e informa os IDs.
+- Recupera apenas o que passou pela coleta. Não substitui backup do banco.
+
 ### Aprovar uma correção pelo painel
 
 Com o fluxo acima em execução:
@@ -84,6 +99,7 @@ Três limites:
 | `pnpm dev`                    | App web em `http://127.0.0.1:3000`   |
 | `pnpm build`                  | Build de produção                    |
 | `pnpm check`                  | Lint, typecheck e testes, como no CI |
+| `pnpm db:rebuild`             | Refaz o estado a partir do ledger    |
 | `pnpm lint:fix`               | Corrige formatação e lint            |
 | `pnpm test:integration`       | Ciclo completo contra o PostgreSQL   |
 | `pnpm test:watch`             | Testes em modo contínuo              |

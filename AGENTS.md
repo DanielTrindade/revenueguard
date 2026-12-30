@@ -18,6 +18,7 @@ Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js com shadcn
 - `pnpm test <arquivo>`: um único arquivo de teste.
 - `pnpm test:integration`: ciclo completo contra o PostgreSQL, em um banco descartável. Rode ao mexer em `apps/server`.
 - `pnpm db:migrate`, `pnpm simulator`, `pnpm worker --once`, `pnpm api`: rodam o fluxo local.
+- `pnpm db:rebuild`: refaz `orders` e `payments` a partir de `source_events`.
 - `pnpm lint:fix`: formata e corrige.
 - `pnpm db:up` / `pnpm db:down`: PostgreSQL local.
 

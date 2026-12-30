@@ -93,7 +93,7 @@ Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da rec
 
 - [x] Implementar ingestão de eventos em um ledger imutável lógico, com deduplicação.
 
-- [ ] Reconstruir o estado atual a partir do ledger (reprocessamento).
+- [x] Reconstruir o estado atual a partir do ledger (reprocessamento).
 
 ## 2. Integrações oficiais (4–8 horas)
 

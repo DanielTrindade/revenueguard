@@ -22,6 +22,7 @@
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:migrate": "pnpm --filter @revenueguard/server migrate",
+    "db:rebuild": "pnpm --filter @revenueguard/server rebuild-state",
     "simulator": "pnpm --filter @revenueguard/simulator start",
     "worker": "pnpm --filter @revenueguard/server worker",
     "api": "pnpm --filter @revenueguard/server api"
