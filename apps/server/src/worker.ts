@@ -8,7 +8,18 @@ const pool = createPool(required('DATABASE_URL'));
 const config = cycleConfig();
 const intervalMs = positive('SYNC_INTERVAL_MINUTES', 3) * 60_000;
 const once = process.argv.includes('--once');
-const meta = metaConfig();
+/** Anúncios são opcionais: configuração incompleta não impede a conciliação. */
+function adsConfig() {
+  try {
+    return metaConfig();
+  } catch (error) {
+    // A mensagem vem de `config.ts`: cita a variável, nunca o valor.
+    console.error(JSON.stringify({ at: new Date(), error: String(error), ads: 'disabled' }));
+    if (once) process.exitCode = 1;
+    return null;
+  }
+}
+const meta = adsConfig();
 /** Depois de uma falha em anúncios, não insiste a cada ciclo: gastaria o limite da API. */
 const ADS_RETRY_MS = 60 * 60_000;
 let adsRetryAt = 0;

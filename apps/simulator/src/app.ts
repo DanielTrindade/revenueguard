@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import type { Dataset } from './dataset.ts';
+import type { Dataset, MetaInsight } from './dataset.ts';
 
 export type SimulatorOptions = {
   dataset: Dataset;
@@ -143,9 +143,21 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
     const offset = query.after ? Number(Buffer.from(query.after, 'base64url').toString()) : 0;
     const range = JSON.parse(query.time_range ?? 'null') as { since: string; until: string } | null;
     const known = (request.params as { account: string }).account === `act_${account.id}`;
-    if (!known || !range || !(limit >= 1) || !(offset >= 0)) {
+    const windows = JSON.parse(query.action_attribution_windows ?? '[]') as string[];
+    // O simulador só tem linhas por campanha e dia, e exige que a consulta peça exatamente isso.
+    const daily = query.level === 'campaign' && query.time_increment === '1';
+    if (!known || !daily || windows.length === 0 || !range || !(limit >= 1) || !(offset >= 0)) {
       return reply.code(400).send({ simulated: true, error: { code: 100 } });
     }
+    // Como na Meta, cada ação traz `value` e só as janelas pedidas.
+    const only = (actions: MetaInsight['actions']) =>
+      actions?.map((action) =>
+        Object.fromEntries(
+          Object.entries(action).filter(([key]) =>
+            ['action_type', 'value', ...windows].includes(key),
+          ),
+        ),
+      );
     const rows = insights.filter(
       (row) => row.date_start >= range.since && row.date_stop <= range.until,
     );
@@ -153,7 +165,11 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
     const after = Buffer.from(String(end)).toString('base64url');
     return {
       simulated: true,
-      data: rows.slice(offset, end),
+      data: rows.slice(offset, end).map((row) => ({
+        ...row,
+        ...(row.actions && { actions: only(row.actions) }),
+        ...(row.action_values && { action_values: only(row.action_values) }),
+      })),
       paging: {
         cursors: { after },
         ...(end < rows.length && { next: `/simulado?after=${after}` }),

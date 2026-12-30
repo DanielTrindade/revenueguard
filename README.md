@@ -56,6 +56,8 @@ GROUP BY campaign_name, currency, attribution_window;
 
 "Valor atribuído" é o que a plataforma declara, não pagamento confirmado. A janela é `7d_click` e conta só a ação `offsite_conversion.fb_pixel_purchase`. A conexão com uma conta real está pendente: falta validar nela o envio do token no cabeçalho, esse `action_type` e o formato das respostas.
 
+Pendência: campanhas arquivadas ou excluídas podem deixar de vir na resposta e sumir na recoleta, que substitui o período inteiro. O gasto e as conversões delas sairiam dos totais. Falta confirmar em conta real e, se for o caso, pedir esses estados na consulta. Configuração incompleta da Meta é registrada pelo worker, que segue só com pedidos e pagamentos.
+
 ### Aprovar uma correção pelo painel
 
 Com o fluxo acima em execução:

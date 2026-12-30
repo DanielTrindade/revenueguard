@@ -208,16 +208,24 @@ function createMetaAds(now: Date): MetaAds {
       // Como na Meta, campanha sem compra atribuída não traz a ação.
       if (name !== 'Alcance') {
         const count = 1 + ((ago + index) % 3);
-        const purchases = (click: string, view: string): MetaAction[] =>
-          // Tipos que se sobrepõem, como na API real.
-          ['purchase', 'offsite_conversion.fb_pixel_purchase'].map((type) => ({
-            action_type: type,
-            value: click,
-            '7d_click': click,
-            '1d_view': view,
-          }));
-        insight.actions = purchases(String(count), '1');
-        insight.action_values = purchases((count * 89.9).toFixed(2), '89.90');
+        // Tipos que se sobrepõem, como na API real. Cada tipo e cada coluna tem um número
+        // diferente, para que ler o campo errado apareça nos testes.
+        const purchases = (unit: number, digits: number): MetaAction[] =>
+          [
+            ['purchase', 10],
+            ['offsite_conversion.fb_pixel_purchase', 0],
+            ['omni_purchase', 20],
+          ].map(([type, extra]) => {
+            const format = (n: number) => ((n + Number(extra)) * unit).toFixed(digits);
+            return {
+              action_type: String(type),
+              value: format(count + 5),
+              '7d_click': format(count),
+              '1d_view': format(count + 2),
+            };
+          });
+        insight.actions = purchases(1, 0);
+        insight.action_values = purchases(89.9, 2);
       }
       insights.push(insight);
     }

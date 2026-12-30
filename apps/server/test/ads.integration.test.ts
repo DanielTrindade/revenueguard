@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { buildSimulator, createDataset, type Dataset } from '@revenueguard/simulator';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -37,7 +40,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await pool.query('TRUNCATE source_events, sync_cursors, campaign_snapshots');
+  await pool.query(`TRUNCATE source_events, sync_cursors, campaign_snapshots, orders, payments,
+       reconciliation_cases, reconciliation_runs`);
   dataset = createDataset(now);
   simulator = buildSimulator({
     dataset,
@@ -125,6 +129,36 @@ test('falha na coleta preserva o que já estava gravado e permite repetir', asyn
   );
   expect(await totals()).toEqual(before);
   expect(await runAdsCycle(pool, config, later(25))).not.toBeNull();
+});
+
+test.each([
+  ['sem token', { META_AD_ACCOUNT_ID: '999000111' }, 'META_ACCESS_TOKEN'],
+  ['sem conta', { META_ACCESS_TOKEN: 'x' }, 'META_AD_ACCOUNT_ID'],
+  ['com conta inválida', { META_ACCESS_TOKEN: 'x', META_AD_ACCOUNT_ID: 'abc' }, 'numérico'],
+])('Meta %s: o worker registra o erro e concilia mesmo assim', async (_name, env, message) => {
+  const url = new URL(databaseUrl);
+  url.pathname = `/${database}`;
+  const run = await promisify(execFile)(
+    process.execPath,
+    [fileURLToPath(new URL('../src/worker.ts', import.meta.url)), '--once'],
+    {
+      env: {
+        DATABASE_URL: url.toString(),
+        WOOCOMMERCE_URL: config.url,
+        WOOCOMMERCE_CONSUMER_KEY: 'ck',
+        WOOCOMMERCE_CONSUMER_SECRET: 'cs',
+        MERCADO_PAGO_URL: config.url,
+        MERCADO_PAGO_ACCESS_TOKEN: 'token',
+        META_API_URL: config.url,
+        ...env,
+      },
+    },
+  ).catch((error: { code: number; stdout: string; stderr: string }) => error);
+  expect(run).toMatchObject({ code: 1 });
+  expect(JSON.parse(run.stderr)).toMatchObject({ ads: 'disabled' });
+  expect(run.stderr).toContain(message);
+  expect(JSON.parse(run.stdout)).toHaveProperty('inconclusive');
+  expect((await pool.query('SELECT 1 FROM reconciliation_runs')).rowCount).toBeGreaterThan(0);
 });
 
 test('o banco recusa a mesma campanha duas vezes no mesmo dia', async () => {

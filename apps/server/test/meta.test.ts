@@ -85,6 +85,37 @@ test('converte gasto e só as compras do pixel na janela de 7 dias após o cliqu
   expect(today[2]).toMatchObject({ conversions: '0', conversionValueCents: 0 });
 });
 
+test('pede uma linha por campanha e dia, na janela de 7 dias após o clique', async () => {
+  await fetchCampaignSnapshots(await start(), account, range);
+  const query = new URL(requests[0] ?? '', 'http://meta.test').searchParams;
+  expect(Object.fromEntries(query)).toMatchObject({
+    level: 'campaign',
+    time_increment: '1',
+    action_attribution_windows: '["7d_click"]',
+    time_range: JSON.stringify(range),
+  });
+});
+
+test.each(['level', 'time_increment', 'action_attribution_windows'])(
+  'o simulador recusa consulta sem %s',
+  async (missing) => {
+    const { url, accessToken } = await start();
+    const query = new URLSearchParams({
+      level: 'campaign',
+      time_increment: '1',
+      action_attribution_windows: '["7d_click"]',
+      time_range: JSON.stringify(range),
+    });
+    const get = () =>
+      fetch(`${url}/v27.0/act_${account.accountId}/insights?${query}`, {
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+    expect((await get()).status).toBe(200);
+    query.delete(missing);
+    expect((await get()).status).toBe(400);
+  },
+);
+
 test('insiste depois de um 429 e conclui', async () => {
   const config = await start({ metaRateLimited: 2 });
   expect(await fetchAdAccount(config)).toEqual(account);
