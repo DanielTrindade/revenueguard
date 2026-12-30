@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "migrate": "node --env-file-if-exists=../../.env src/migrate.ts",
+    "rebuild-state": "node --env-file-if-exists=../../.env src/rebuild.ts",
     "worker": "node --env-file-if-exists=../../.env src/worker.ts",
     "api": "node --env-file-if-exists=../../.env src/api.ts",
     "typecheck": "tsc --noEmit"
