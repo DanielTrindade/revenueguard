@@ -85,11 +85,11 @@ Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da rec
 
 ## 1. Descoberta e base (4–6 horas)
 
-- [ ] Definir um cliente fictício no perfil WooCommerce + Mercado Pago, seus três problemas prioritários e um processo manual de conciliação de referência.
+- [x] Definir um cliente fictício no perfil WooCommerce + Mercado Pago, seus três problemas prioritários e um processo manual de conciliação de referência. Ver [`cliente-ficticio.md`](cliente-ficticio.md).
 
 - [x] Criar repositório `revenueguard`, Docker Compose, banco, dados sintéticos e simulador HTTP de checkout/PSP, com pelo menos 100 pedidos e falhas conhecidas.
 
-- [ ] Definir contratos dos adaptadores e regras de dinheiro, status, timezone e janela de análise.
+- [x] Definir contratos dos adaptadores e regras de dinheiro, status, timezone e janela de análise. Ver [`adaptadores.md`](adaptadores.md) e [`regras.md`](regras.md).
 
 - [x] Implementar ingestão de eventos em um ledger imutável lógico, com deduplicação.
 

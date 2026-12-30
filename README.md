@@ -4,7 +4,7 @@ Conciliação de receita para pequenos e-commerces. Compara pedidos, pagamentos 
 
 > **Status:** a primeira regra, "pago sem baixa", funciona de ponta a ponta com dados fictícios. Pelo painel, dá para aprovar a correção de um caso, acompanhar o resultado e ver os casos resolvidos. A correção só existe contra o simulador; não há login, e o nome de quem aprova é declarado.
 
-O escopo, a arquitetura e as métricas estão no [brief do projeto](docs/revenueguard.md).
+O escopo, a arquitetura e as métricas estão no [brief do projeto](docs/revenueguard.md). Há também o [cliente fictício e a conciliação manual](docs/cliente-ficticio.md), as [regras de dinheiro, status, fuso e janela](docs/regras.md) e os [contratos dos adaptadores](docs/adaptadores.md).
 
 ## Stack
 
@@ -15,7 +15,7 @@ TypeScript, Next.js com shadcn/ui, Fastify e PostgreSQL, em um monólito modular
 | `apps/server`    | Coleta, regras, worker e API      |
 | `apps/simulator` | Loja, PSP e anúncios fictícios    |
 | `apps/web`       | Painel em Next.js e design system |
-| `docs`           | Brief, correção e cenários        |
+| `docs`           | Brief, regras, contratos e testes |
 
 ## Desenvolvimento
 
