@@ -1,3 +1,4 @@
+import type { MetaConfig } from './adapters/meta.ts';
 import type { CorrectionConfig } from './corrections.ts';
 import type { CycleConfig } from './cycle.ts';
 
@@ -34,4 +35,13 @@ export function correctionConfig(): CorrectionConfig | null {
   if (process.env.CORRECTIONS_TARGET !== 'simulator') return null;
   const { woocommerce, mercadoPago } = cycleConfig();
   return { woocommerce, mercadoPago };
+}
+
+/** `null` sem `META_API_URL`: a coleta de anúncios é opcional e não tem destino padrão. */
+export function metaConfig(): MetaConfig | null {
+  const url = process.env.META_API_URL;
+  if (!url) return null;
+  const accountId = required('META_AD_ACCOUNT_ID').replace(/^act_/, '');
+  if (!/^\d+$/.test(accountId)) throw new Error('META_AD_ACCOUNT_ID precisa ser numérico');
+  return { url, accessToken: required('META_ACCESS_TOKEN'), accountId };
 }

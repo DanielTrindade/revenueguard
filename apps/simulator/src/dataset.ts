@@ -32,7 +32,26 @@ export type MercadoPagoPayment = {
   date_last_updated: string;
 };
 
+type MetaAction = { action_type: string; value: string; '7d_click'?: string; '1d_view'?: string };
+
+export type MetaInsight = {
+  account_id: string;
+  campaign_id: string;
+  campaign_name: string;
+  spend: string;
+  actions?: MetaAction[];
+  action_values?: MetaAction[];
+  date_start: string;
+  date_stop: string;
+};
+
+export type MetaAds = {
+  account: { id: string; currency: string; timezone_name: string };
+  insights: MetaInsight[];
+};
+
 export type Dataset = {
+  meta: MetaAds;
   orders: WooOrder[];
   payments: MercadoPagoPayment[];
   /** Gabarito: IDs dos pagamentos que a regra "pago sem baixa" deve apontar. */
@@ -70,7 +89,7 @@ const wooDate = (ms: number) => new Date(ms).toISOString().slice(0, 19);
 const mpDate = (ms: number) => new Date(ms).toISOString();
 
 export function createDataset(now: Date = new Date()): Dataset {
-  const dataset: Dataset = { orders: [], payments: [], expected: [] };
+  const dataset: Dataset = { meta: createMetaAds(now), orders: [], payments: [], expected: [] };
   const start = now.getTime() - 24 * 60 * MINUTE;
 
   for (let index = 0; index < 100; index++) {
@@ -156,4 +175,52 @@ export function createDataset(now: Date = new Date()): Dataset {
     date_last_updated: mpDate(avulso),
   });
   return dataset;
+}
+
+/**
+ * SIMULADO: 3 campanhas fictícias nos últimos 14 dias. Os totais não derivam dos pedidos acima
+ * e não provam nada sobre eles.
+ */
+function createMetaAds(now: Date): MetaAds {
+  const timezone = 'America/Sao_Paulo';
+  const account = { id: '999000111', currency: 'BRL', timezone_name: timezone };
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  const campaigns = ['Remarketing', 'Prospecção', 'Alcance'];
+  const insights: MetaInsight[] = [];
+  for (let ago = 13; ago >= 0; ago--) {
+    const day = new Date(Date.parse(`${today}T00:00:00Z`) - ago * 24 * 60 * MINUTE)
+      .toISOString()
+      .slice(0, 10);
+    for (const [index, name] of campaigns.entries()) {
+      const insight: MetaInsight = {
+        account_id: account.id,
+        campaign_id: String(880_001 + index),
+        campaign_name: `[SIMULADO] ${name}`,
+        spend: ((2_000 + index * 1_500 + ago * 37) / 100).toFixed(2),
+        date_start: day,
+        date_stop: day,
+      };
+      // Como na Meta, campanha sem compra atribuída não traz a ação.
+      if (name !== 'Alcance') {
+        const count = 1 + ((ago + index) % 3);
+        const purchases = (click: string, view: string): MetaAction[] =>
+          // Tipos que se sobrepõem, como na API real.
+          ['purchase', 'offsite_conversion.fb_pixel_purchase'].map((type) => ({
+            action_type: type,
+            value: click,
+            '7d_click': click,
+            '1d_view': view,
+          }));
+        insight.actions = purchases(String(count), '1');
+        insight.action_values = purchases((count * 89.9).toFixed(2), '89.90');
+      }
+      insights.push(insight);
+    }
+  }
+  return { account, insights };
 }

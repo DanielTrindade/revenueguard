@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { toCents } from '../src/domain/money.ts';
+import { toCents, toCentsRounded } from '../src/domain/money.ts';
 
 test.each([
   ['29.35', 2935],
@@ -18,3 +18,13 @@ test.each(['', '1,50', '-1.00', '1.005', 'abc', Number.NaN, '99999999999999999']
     expect(() => toCents(value)).toThrow();
   },
 );
+
+test.each([
+  ['89.9', 8990],
+  ['1.005', 101],
+  ['1.0049999', 100],
+  ['0.995', 100],
+  ['7', 700],
+])('estimativa %s vira %i centavos, arredondada', (value, cents) => {
+  expect(toCentsRounded(value)).toBe(cents);
+});

@@ -10,12 +10,12 @@ O escopo, a arquitetura e as métricas estão no [brief do projeto](docs/revenue
 
 TypeScript, Next.js com shadcn/ui, Fastify e PostgreSQL, em um monólito modular com um worker.
 
-| Pasta            | Conteúdo                             |
-| ---------------- | ------------------------------------ |
-| `apps/server`    | Coleta, regras, worker e API         |
-| `apps/simulator` | WooCommerce e Mercado Pago fictícios |
-| `apps/web`       | Painel em Next.js e design system    |
-| `docs`           | Brief e desenho da correção          |
+| Pasta            | Conteúdo                          |
+| ---------------- | --------------------------------- |
+| `apps/server`    | Coleta, regras, worker e API      |
+| `apps/simulator` | Loja, PSP e Meta fictícios        |
+| `apps/web`       | Painel em Next.js e design system |
+| `docs`           | Brief e desenho da correção       |
 
 ## Desenvolvimento
 
@@ -42,6 +42,19 @@ pnpm dev             # em outro terminal; abra http://127.0.0.1:3000
 O painel mostra o valor sob investigação, os casos na ordem em que devem ser tratados, as evidências de cada um e a última verificação, com os pagamentos inconclusivos. Ele lê `GET /cases` a cada acesso, na porta `API_PORT` (4000), e não se atualiza sozinho: recarregue a página. As datas aparecem no fuso `America/Sao_Paulo`. A resposta bruta está em `curl http://127.0.0.1:4000/cases`.
 
 O simulador cria 100 pedidos fictícios, com 3 pagos sem baixa que somam R$ 1.200,00, um deles já cancelado. Sem `--once`, o worker repete a cada 3 minutos.
+
+### Anúncios da Meta (simulados)
+
+Com `META_API_URL`, `META_ACCESS_TOKEN` e `META_AD_ACCOUNT_ID` como no `.env.example`, o `pnpm worker` também coleta, uma vez por dia, gasto e compras atribuídas dos últimos 30 dias, por campanha e dia, em `campaign_snapshots`. Ainda não há regra nem tela que use esses dados.
+
+```sql
+SELECT campaign_name, currency, attribution_window, sum(spend_cents) AS gasto_centavos,
+       sum(conversion_value_cents) AS valor_atribuido_centavos
+FROM campaign_snapshots
+GROUP BY campaign_name, currency, attribution_window;
+```
+
+"Valor atribuído" é o que a plataforma declara, não pagamento confirmado. A janela é `7d_click` e conta só a ação `offsite_conversion.fb_pixel_purchase`. A conexão com uma conta real está pendente: falta validar nela o envio do token no cabeçalho, esse `action_type` e o formato das respostas.
 
 ### Aprovar uma correção pelo painel
 

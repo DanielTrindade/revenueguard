@@ -1,10 +1,19 @@
 const ATTEMPTS = 4;
 
+type GetOptions = {
+  baseDelayMs?: number | undefined;
+  /**
+   * Para fontes que explicam o erro no corpo: um texto marca a falha como temporária, um erro a
+   * encerra e `undefined` mantém a regra pelo status.
+   */
+  classify?: (status: number, body: unknown) => string | PermanentHttpError | undefined;
+};
+
 /** GET com timeout e nova tentativa só para falhas temporárias (rede, 429 e 5xx). */
 export async function getJson(
   url: URL,
   authorization: string,
-  { baseDelayMs = 500 }: { baseDelayMs?: number } = {},
+  { baseDelayMs = 500, classify }: GetOptions = {},
 ): Promise<unknown> {
   // A query pode ser registrada; credenciais vão só no cabeçalho.
   const label = `${url.origin}${url.pathname}`;
@@ -18,9 +27,15 @@ export async function getJson(
         signal: AbortSignal.timeout(15_000),
       });
       if (response.ok) return await response.json();
-      await response.body?.cancel();
-      failure = `HTTP ${response.status}`;
-      if (response.status !== 429 && response.status < 500) {
+      let verdict: string | PermanentHttpError | undefined;
+      if (classify) {
+        verdict = classify(response.status, await response.json().catch(() => undefined));
+      } else {
+        await response.body?.cancel();
+      }
+      if (verdict instanceof PermanentHttpError) throw verdict;
+      failure = verdict ? `HTTP ${response.status} (${verdict})` : `HTTP ${response.status}`;
+      if (!verdict && response.status !== 429 && response.status < 500) {
         throw new PermanentHttpError(`${label}: ${failure}`);
       }
       retryAfterMs = Number(response.headers.get('retry-after') ?? 0) * 1000 || 0;

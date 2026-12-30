@@ -7,6 +7,7 @@ const app = buildSimulator({
   consumerKey: 'ck_simulado',
   consumerSecret: 'cs_simulado',
   accessToken: 'TEST-simulado',
+  metaAccessToken: 'SIMULADO-meta',
 });
 await app.listen({ port, host: '127.0.0.1' });
 console.log(`Simulador (dados fictícios) em http://127.0.0.1:${port}`);

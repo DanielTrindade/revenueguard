@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import type { Dataset } from './dataset.ts';
 
 export type SimulatorOptions = {
@@ -6,11 +6,15 @@ export type SimulatorOptions = {
   consumerKey: string;
   consumerSecret: string;
   accessToken: string;
+  /** Token da Meta simulada. */
+  metaAccessToken?: string;
+  /** Quantas chamadas à Meta simulada respondem 429 antes de funcionar. */
+  metaRateLimited?: number;
 };
 
 type Query = Record<string, string | undefined>;
 
-/** Imita só os trechos do WooCommerce e do Mercado Pago que o RevenueGuard consome. */
+/** Imita só os trechos do WooCommerce, do Mercado Pago e da Meta que o RevenueGuard consome. */
 export function buildSimulator(options: SimulatorOptions): FastifyInstance {
   const { dataset } = options;
   const app = Fastify();
@@ -96,6 +100,64 @@ export function buildSimulator(options: SimulatorOptions): FastifyInstance {
     return {
       paging: { total: payments.length, limit, offset },
       results: payments.slice(offset, offset + limit),
+    };
+  });
+
+  let rateLimited = options.metaRateLimited ?? 0;
+  const metaToken = options.metaAccessToken ?? 'SIMULADO-meta';
+
+  /** Recusa como a Marketing API. Toda resposta daqui diz que é simulada. */
+  const refuseMeta = (authorization: string | undefined, reply: FastifyReply) => {
+    reply.header('x-simulated', 'true');
+    const refuse = (status: number, code: number, message: string) => {
+      reply.code(status).send({
+        simulated: true,
+        error: { code, type: 'OAuthException', message: `[SIMULADO] ${message}` },
+      });
+      return true;
+    };
+    if (authorization !== `Bearer ${metaToken}`) {
+      return refuse(400, 190, 'Invalid OAuth access token');
+    }
+    if (rateLimited > 0) {
+      rateLimited--;
+      return refuse(429, 80_000, 'Too many calls to this ad-account');
+    }
+    return false;
+  };
+
+  app.get('/:version/:account', async (request, reply) => {
+    if (refuseMeta(request.headers.authorization, reply)) return reply;
+    const { account } = dataset.meta;
+    if ((request.params as { account: string }).account !== `act_${account.id}`) {
+      return reply.code(400).send({ simulated: true, error: { code: 100 } });
+    }
+    return { simulated: true, ...account };
+  });
+
+  app.get('/:version/:account/insights', async (request, reply) => {
+    if (refuseMeta(request.headers.authorization, reply)) return reply;
+    const query = request.query as Query;
+    const { account, insights } = dataset.meta;
+    const limit = Number(query.limit ?? 25);
+    const offset = query.after ? Number(Buffer.from(query.after, 'base64url').toString()) : 0;
+    const range = JSON.parse(query.time_range ?? 'null') as { since: string; until: string } | null;
+    const known = (request.params as { account: string }).account === `act_${account.id}`;
+    if (!known || !range || !(limit >= 1) || !(offset >= 0)) {
+      return reply.code(400).send({ simulated: true, error: { code: 100 } });
+    }
+    const rows = insights.filter(
+      (row) => row.date_start >= range.since && row.date_stop <= range.until,
+    );
+    const end = offset + limit;
+    const after = Buffer.from(String(end)).toString('base64url');
+    return {
+      simulated: true,
+      data: rows.slice(offset, end),
+      paging: {
+        cursors: { after },
+        ...(end < rows.length && { next: `/simulado?after=${after}` }),
+      },
     };
   });
 
