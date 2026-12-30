@@ -5,14 +5,13 @@ import {
   IDENTIFY_TIMEOUT_MS,
   isSimulator,
   markOrderPaid,
-  type OrderWithTransaction,
   type WooCommerceConfig,
   WRITE_TIMEOUT_MS,
   WriteRejectedError,
 } from './adapters/woocommerce.ts';
 import { connectWithin, REQUEST_DB_BUDGET_MS, type Session } from './db/pool.ts';
 import { checkCorrection } from './domain/correction.ts';
-import { SETTLED } from './domain/paid-without-settlement.ts';
+import { cancelledAfterSettlement, SETTLED } from './domain/paid-without-settlement.ts';
 import type { Order, Payment } from './domain/types.ts';
 
 // Estados, travas e falhas: docs/correcao-no-simulador.md.
@@ -199,7 +198,7 @@ async function attempt(
       item.paymentId,
       writeTimeoutMs,
     );
-    if (SETTLED.has(order.status)) {
+    if (tookEffect(order, before.order, item.paymentId)) {
       return await conclude(client, id, order, item.paymentId, null);
     }
   } catch (error) {
@@ -210,7 +209,7 @@ async function attempt(
   const uncertain = await save(client, id, 'uncertain', 'write_unconfirmed');
   const order = await fetchOrder(config.woocommerce, item.orderId).catch(() => undefined);
   if (!order) return uncertain;
-  if (SETTLED.has(order.status)) {
+  if (tookEffect(order, before.order, item.paymentId)) {
     return await conclude(client, id, order, item.paymentId, 'confirmed_by_read');
   }
   if (rejected) return await save(client, id, 'failed', 'write_rejected', { after: { order } });
@@ -238,13 +237,22 @@ async function settleUnfinished(client: Session, config: CorrectionConfig, order
     }
     const order = await fetchOrder(config.woocommerce, orderId).catch(() => undefined);
     if (!order) continue;
-    if (SETTLED.has(order.status)) {
-      const paymentId = row.before.payment.externalId;
+    const paymentId = row.before.payment.externalId;
+    if (tookEffect(order, row.before.order, paymentId)) {
       await conclude(client, row.id, order, paymentId, 'confirmed_by_read');
     } else if (row.expired) {
       await save(client, row.id, 'failed', 'not_applied', { after: { order } });
     }
   }
+}
+
+/**
+ * O pedido mostra uma baixa: status pago, ou cancelado depois dela, com a transação deste pagamento
+ * que não estava lá antes da escrita.
+ */
+function tookEffect(order: Order, before: Order, paymentId: string) {
+  if (SETTLED.has(order.status)) return true;
+  return cancelledAfterSettlement(order, paymentId) && before.transactionId !== paymentId;
 }
 
 /**
@@ -254,7 +262,7 @@ async function settleUnfinished(client: Session, config: CorrectionConfig, order
 async function conclude(
   client: Session,
   id: number,
-  order: OrderWithTransaction,
+  order: Order,
   paymentId: string,
   reason: 'confirmed_by_read' | null,
 ) {

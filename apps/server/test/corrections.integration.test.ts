@@ -551,6 +551,72 @@ test('queda depois da escrita é concluída por leitura, sem escrever de novo', 
   expect(writes).toBe(0);
 });
 
+/** A loja cancela o pedido e mantém a transação da baixa. */
+function cancelPaid(orderId: number, transactionId: string) {
+  settle(orderId, transactionId);
+  order(orderId).status = 'cancelled';
+}
+
+test('caso já aberto de pedido cancelado depois da baixa: recusa e encerra', async () => {
+  const id = await caseOf(1018);
+  cancelPaid(1018, '900018');
+  order(1018).date_modified_gmt = later(1).toISOString().slice(0, 19);
+
+  // Antes de a coleta encerrar o caso, que ainda está aberto.
+  expect(await correct(id, 'chave-0001')).toMatchObject({
+    code: 409,
+    status: 'refused',
+    reason: 'cancelled_after_settlement',
+  });
+  expect(writes).toBe(0);
+  expect(order(1018).status).toBe('cancelled');
+
+  expect(await cycle(10)).toMatchObject({ opened: 0, resolved: 1 });
+  expect(await cycle(20)).toMatchObject({ opened: 0, resolved: 0 });
+  const { cases, reconciled: total } = await list('resolved');
+  expect(cases).toMatchObject([
+    { orderId: '1018', resolution: 'cancelled_after_settlement', reconciledCents: null },
+  ]);
+  expect(total).toEqual([]);
+  expect(await correct(id, 'chave-0002')).toMatchObject({ reason: 'case_not_open' });
+  expect(writes).toBe(0);
+});
+
+test('não reativa o pedido cancelado que registra a baixa de outra cobrança', async () => {
+  const second = await secondCase();
+  cancelPaid(1018, '900018');
+  expect(await correct(second, 'chave-0001')).toMatchObject({
+    status: 'refused',
+    reason: 'cancelled_with_transaction',
+  });
+  expect(writes).toBe(0);
+});
+
+test('correção aplicada e pedido cancelado antes da coleta não vira reconciliado', async () => {
+  const id = await caseOf(1018);
+  await correct(id, 'chave-0001');
+  touch(1018, 1, { status: 'cancelled' });
+  expect(await cycle(10)).toMatchObject({ resolved: 1 });
+  expect(await reconciled()).toEqual([]);
+  expect((await list('resolved')).cases).toMatchObject([
+    { resolution: 'cancelled_after_settlement' },
+  ]);
+});
+
+test('escrita sem resposta, aplicada e depois cancelada, não vira not_applied', async () => {
+  const id = await caseOf(1018);
+  fault = 'lost_before';
+  await correct(id, 'chave-0001');
+  cancelPaid(1018, '900018');
+  fault = undefined;
+  await expireSettleWindow();
+  expect(await correct(id, 'chave-0001')).toMatchObject({
+    status: 'applied',
+    reason: 'confirmed_by_read',
+  });
+  expect(writes).toBe(1);
+});
+
 test('sem configuração de simulador, recusa sem tocar na loja', async () => {
   const id = await caseOf(1018);
   const disabled = buildApi(pool);

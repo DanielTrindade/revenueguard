@@ -109,11 +109,14 @@ export type Attribution =
   /** Houve correção aplicada, mas a coleta não a confirma. */
   | 'unconfirmed'
   | 'settled_otherwise'
+  /** A loja cancelou o pedido que já tinha a baixa deste pagamento. */
+  | 'cancelled_after_settlement'
   | 'payment_not_effective';
 
 /** O que conta como reconciliado é decidido pelo servidor, em `reconciledCents`. */
 export function attribution(item: ExceptionCase): Attribution {
   if (item.reconciledCents !== null) return 'reconciled';
+  if (item.resolution === 'cancelled_after_settlement') return item.resolution;
   if (item.resolution !== 'order_settled') return 'payment_not_effective';
   return item.corrections.some(({ status }) => status === 'applied')
     ? 'unconfirmed'

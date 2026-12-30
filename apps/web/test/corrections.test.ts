@@ -133,9 +133,9 @@ describe('estados e motivos', () => {
         'settled_otherwise',
       );
     }
-    expect(attribution({ ...applied, resolution: 'payment_not_effective' })).toBe(
-      'payment_not_effective',
-    );
+    for (const resolution of ['payment_not_effective', 'cancelled_after_settlement'] as const) {
+      expect(attribution({ ...applied, resolution })).toBe(resolution);
+    }
   });
 
   test('aviso de dúvida some quando outra tentativa passa a ser a atual', () => {
@@ -173,6 +173,8 @@ describe('estados e motivos', () => {
       'payment_order_mismatch',
       'amount_mismatch',
       'order_status_unknown',
+      'cancelled_after_settlement',
+      'cancelled_with_transaction',
       'idempotency_key_reused',
       'correction_in_progress',
       'previous_outcome_unknown',

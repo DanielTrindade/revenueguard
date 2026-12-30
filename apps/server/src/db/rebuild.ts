@@ -1,6 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import type { OrderWithTransaction } from '../adapters/woocommerce.ts';
-import type { Payment } from '../domain/types.ts';
+import type { Order, Payment } from '../domain/types.ts';
 import { MERCADO_PAGO, projectOrder, projectPayment, WOOCOMMERCE } from '../ingest.ts';
 import { transaction } from './pool.ts';
 
@@ -32,7 +31,7 @@ export async function rebuild(pool: Pool): Promise<RebuildSummary> {
       // A mesma trava do ciclo (cycle.ts): enquanto durar, ele não coleta.
       await client.query("SELECT pg_advisory_xact_lock(hashtext('revenueguard:cycle'))");
 
-      const orders = await latest<OrderWithTransaction>(client, WOOCOMMERCE, 'orders');
+      const orders = await latest<Order>(client, WOOCOMMERCE, 'orders');
       const payments = await latest<Payment>(client, MERCADO_PAGO, 'payments');
       const summary: RebuildSummary = {
         orders: { total: orders.length, changed: 0 },

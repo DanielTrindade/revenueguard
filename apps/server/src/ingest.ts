@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import type { OrderWithTransaction } from './adapters/woocommerce.ts';
 import type { Order, Payment } from './domain/types.ts';
 
 export const WOOCOMMERCE = 'woocommerce';
@@ -22,7 +21,7 @@ async function append(client: PoolClient, source: string, record: Order | Paymen
 // evento atrasado (mais antigo que o estado atual) também não sobrescreve nada. Assim o estado
 // depende só do ledger, e pode ser reconstruído a partir dele (db/rebuild.ts).
 
-export async function ingestOrder(client: PoolClient, order: OrderWithTransaction): Promise<void> {
+export async function ingestOrder(client: PoolClient, order: Order): Promise<void> {
   if (await append(client, WOOCOMMERCE, order)) await projectOrder(client, order, 'ingest');
 }
 
@@ -42,11 +41,7 @@ const replaces = (table: 'orders' | 'payments', mode: Mode) =>
     : `(${table}.*) IS DISTINCT FROM (excluded.*)`;
 
 /** Devolve quantas linhas foram inseridas ou alteradas. */
-export async function projectOrder(
-  client: PoolClient,
-  order: OrderWithTransaction,
-  mode: Mode,
-): Promise<number> {
+export async function projectOrder(client: PoolClient, order: Order, mode: Mode): Promise<number> {
   const { rowCount } = await client.query(
     `INSERT INTO orders (external_id, status, currency, total_cents, source_updated_at,
        transaction_id)

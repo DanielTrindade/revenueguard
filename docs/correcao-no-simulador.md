@@ -31,6 +31,10 @@ prazo do envio tiver passado. Nova escrita exige chave nova.
 - Antes do envio, grava-se `settle_after`: identificação do simulador (5 s), timeout de escrita
   (10 s) e margem (60 s). Antes disso, a tentativa sem baixa fica em aberto e o pedido não aceita
   outra escrita.
+- Pedido cancelado que já registra uma transação não é reativado: `cancelled_after_settlement` se
+  for a deste pagamento (a baixa já aconteceu), `cancelled_with_transaction` se for outra.
+- Na releitura, um pedido cancelado depois do envio com a transação deste pagamento também conta
+  como baixa confirmada.
 - Uma baixa só é da tentativa se o `transaction_id` do pedido for o pagamento dela. Senão, ela
   termina `already_settled` com o motivo `settled_by_other_transaction`.
 
@@ -86,6 +90,8 @@ recebeu ainda pode ser gravado, e repetir a chave só lê.
 - Uma escrita que chegue depois de `settle_after`, já dada como `not_applied`, não é registrada. Uma
   nova escrita não repete o efeito, porque `set_paid` não age em pedido já baixado.
 - Caso com reembolso parcial não pode ser corrigido (`payment_refunded`).
+- Se a loja der baixa e cancelar entre a leitura e a escrita, o `set_paid` reativa o pedido: a
+  escrita não é condicional ao estado lido.
 - Uma tentativa `uncertain` só é concluída quando alguém repete a solicitação; o worker não a revisa.
 - O simulador guarda os pedidos em memória. Se for reiniciado depois de uma correção e antes da
   coleta, o caso segue aberto e uma nova correção é recusada como `already_corrected`.

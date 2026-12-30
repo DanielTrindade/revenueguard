@@ -23,6 +23,7 @@ type Row = {
   order_status: string;
   order_currency: string;
   total_cents: number;
+  transaction_id: string;
   order_updated_at: Date;
   has_active_case: boolean;
 };
@@ -38,7 +39,7 @@ export async function reconcile(
        p.order_external_id AS order_ref, p.currency AS payment_currency, p.amount_cents,
        p.refunded_cents, p.method, p.approved_at, p.source_updated_at AS payment_updated_at,
        o.external_id AS order_id, o.status AS order_status, o.currency AS order_currency,
-       o.total_cents, o.source_updated_at AS order_updated_at,
+       o.total_cents, o.transaction_id, o.source_updated_at AS order_updated_at,
        EXISTS (SELECT 1 FROM reconciliation_cases c WHERE c.rule = $1
          AND c.payment_external_id = p.external_id
          AND c.status IN ('open', 'investigating')) AS has_active_case
@@ -125,6 +126,7 @@ function orderFrom(row: Row): Order | undefined {
     status: row.order_status,
     currency: row.order_currency,
     totalCents: row.total_cents,
+    transactionId: row.transaction_id,
     updatedAt: row.order_updated_at,
   };
 }

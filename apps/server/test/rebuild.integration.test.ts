@@ -1,11 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import type { OrderWithTransaction } from '../src/adapters/woocommerce.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { createPool, transaction } from '../src/db/pool.ts';
 import { LedgerGapError, rebuild } from '../src/db/rebuild.ts';
-import type { Payment } from '../src/domain/types.ts';
+import type { Order, Payment } from '../src/domain/types.ts';
 import { ingestOrder, ingestPayment } from '../src/ingest.ts';
 import { reconcile } from '../src/reconcile.ts';
 
@@ -40,12 +39,7 @@ beforeEach(async () => {
 });
 
 // Dados simulados.
-const order = (
-  status: string,
-  minute: number,
-  transactionId = '',
-  externalId = '1018',
-): OrderWithTransaction => ({
+const order = (status: string, minute: number, transactionId = '', externalId = '1018'): Order => ({
   externalId,
   status,
   currency: 'BRL',
@@ -66,7 +60,7 @@ const payment = (status: string, minute: number): Payment => ({
   updatedAt: at(minute),
 });
 
-type Event = { order: OrderWithTransaction } | { payment: Payment };
+type Event = { order: Order } | { payment: Payment };
 
 async function ingest(...events: Event[]) {
   const client = await pool.connect();

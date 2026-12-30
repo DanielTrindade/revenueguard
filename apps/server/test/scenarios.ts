@@ -293,18 +293,23 @@ export const SCENARIOS: Scenario[] = [
 
   // Sem problema
   {
-    // Falso positivo conhecido: a regra olha só o status atual, e `cancelled` vale como sem baixa,
-    // mesmo que o pedido já a tenha recebido.
+    // O pedido cancelado guarda a transação do pagamento, a prova de que a baixa aconteceu. Entrega
+    // em duplicata e, na última rodada, a versão anterior ao cancelamento chega atrasada.
     name: 'loja cancela o pedido depois da baixa',
     rounds: [
       {
         orders: [paidOrder(2014, 'processing', 23_000, 800_016)],
         payments: [payment(800_016, 2014, 23_000)],
       },
-      { orders: [paidOrder(2014, 'cancelled', 23_000, 800_016, 9)] },
-      {},
+      {
+        orders: [
+          paidOrder(2014, 'cancelled', 23_000, 800_016, 9),
+          paidOrder(2014, 'cancelled', 23_000, 800_016, 9),
+        ],
+      },
+      { orders: [paidOrder(2014, 'processing', 23_000, 800_016)] },
     ],
-    charges: [{ paymentId: 800_016, label: 'clean', expected: open(23_000, 'critical') }],
+    charges: [{ paymentId: 800_016, label: 'clean', expected: none }],
   },
   {
     name: 'baixa chega dentro da tolerância',
