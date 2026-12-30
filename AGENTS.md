@@ -66,6 +66,7 @@ Decidido: monólito modular + um worker, TypeScript, Fastify, Next.js com shadcn
 - Branch curta a partir da `main` e PR; a `main` não recebe push direto.
 - Commits no formato Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`).
 - Nenhuma referência a ferramentas ou assistentes de IA em commits, PRs, código ou docs: sem "generated with", sem coautoria e sem link.
+- Única exceção: `.github/workflows/pullfrog.yml` e `docs/pullfrog.md` nomeiam o serviço de review e o modelo, porque a configuração exige.
 
 ## Economia de contexto
 
