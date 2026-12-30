@@ -263,7 +263,10 @@ function createMetaAds(now: Date): MetaAds {
   return { account, insights };
 }
 
-/** SIMULADO: como na Meta, 3 campanhas fictícias em 14 dias, sem relação com os pedidos acima. */
+/**
+ * SIMULADO: 3 campanhas fictícias em 90 dias, o período que o coletor pede, sem relação com os
+ * pedidos acima.
+ */
 function createGoogleAds(now: Date): GoogleAds {
   const timeZone = 'America/Sao_Paulo';
   const account = { customerId: '1112223333', currencyCode: 'BRL', timeZone };
@@ -275,7 +278,7 @@ function createGoogleAds(now: Date): GoogleAds {
   }).format(now);
   const campaigns = ['Pesquisa da marca', 'Shopping', 'Display'];
   const rows: GoogleAdsRow[] = [];
-  for (let ago = 13; ago >= 0; ago--) {
+  for (let ago = 89; ago >= 0; ago--) {
     const day = new Date(Date.parse(`${today}T00:00:00Z`) - ago * 24 * 60 * MINUTE)
       .toISOString()
       .slice(0, 10);

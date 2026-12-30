@@ -13,6 +13,8 @@ type Range = { since: string; until: string };
 export type AdsSource = {
   platform: AdAccount['platform'];
   accountId: string;
+  /** Dias recoletados, contando hoje: a plataforma ainda revisa os números deles. */
+  days: number;
   open: () => Promise<{
     account: AdAccount;
     snapshots: (range: Range) => Promise<CampaignSnapshot[]>;
@@ -23,6 +25,8 @@ export function metaSource(config: MetaConfig): AdsSource {
   return {
     platform: 'meta',
     accountId: config.accountId,
+    // A Meta revisa números por até 28 dias.
+    days: 30,
     open: async () => {
       const account = await fetchAdAccount(config);
       return { account, snapshots: (range) => fetchCampaignSnapshots(config, account, range) };
@@ -31,7 +35,13 @@ export function metaSource(config: MetaConfig): AdsSource {
 }
 
 export function googleSource(config: GoogleAdsConfig): AdsSource {
-  return { platform: 'google', accountId: config.customerId, open: () => openGoogleAds(config) };
+  return {
+    platform: 'google',
+    accountId: config.customerId,
+    // Uma conversão entra no dia do clique enquanto a janela estiver aberta: até 90 dias.
+    days: 90,
+    open: () => openGoogleAds(config),
+  };
 }
 
 export type AdsSummary = {
@@ -42,8 +52,6 @@ export type AdsSummary = {
 };
 
 const INTERVAL_MS = 24 * 60 * 60 * 1000;
-/** A plataforma revisa números de dias passados (a Meta, por até 28; o Google, enquanto a janela de conversão estiver aberta). */
-const DAYS = 30;
 
 /**
  * Uma vez por dia, recoleta os últimos dias de anúncios e substitui o período inteiro, para que
@@ -76,7 +84,7 @@ export async function runAdsCycle(
     const { account, range, snapshots } = await (async () => {
       const { account, snapshots: fetchRange } = await ads.open();
       const until = dayIn(account.timezone, now);
-      const range = { since: addDays(until, 1 - DAYS), until };
+      const range = { since: addDays(until, 1 - ads.days), until };
       const snapshots = await fetchRange(range);
       return { account, range, snapshots };
     })().catch((error: Error) => {

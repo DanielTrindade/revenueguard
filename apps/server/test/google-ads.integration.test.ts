@@ -11,13 +11,15 @@ import {
 } from '@revenueguard/simulator';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { GoogleAdsConfig } from '../src/adapters/google-ads.ts';
 import { googleSource, metaSource, runAdsCycle } from '../src/ads.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { createPool } from '../src/db/pool.ts';
 
 // Dados simulados.
+// Cada coleta grava 270 linhas: com a máquina ocupada, o limite padrão de 5 s não basta.
+vi.setConfig({ testTimeout: 30_000 });
 const databaseUrl =
   process.env.DATABASE_URL ?? 'postgres://revenueguard:revenueguard@127.0.0.1:5432/revenueguard';
 const now = new Date('2026-12-29T12:00:00Z');
@@ -90,8 +92,8 @@ test('grava na mesma tabela da Meta, sem uma coleta apagar a outra', async () =>
   await runAdsCycle(pool, meta, now);
   expect(await runAdsCycle(pool, googleSource(config), now)).toEqual({
     platform: 'google',
-    snapshots: 42,
-    since: '2026-11-30',
+    snapshots: 270,
+    since: '2026-10-01',
     until: '2026-12-29',
   });
   expect((await totals('meta')).rows).toBe(42);
@@ -116,15 +118,36 @@ test('repetição não duplica; revisão e sumiço atualizam o período', async 
   expect(await runAdsCycle(pool, googleSource(config), later(23))).toBeNull();
   await runAdsCycle(pool, googleSource(config), later(24));
   expect(await totals()).toEqual(before);
-  expect(await events()).toBe(42);
+  expect(await events()).toBe(270);
 
-  const [first, second] = dataset.google.rows;
+  // Linhas do último dia, que continuam no período nas coletas seguintes.
+  const [first, second] = dataset.google.rows.slice(-2);
   if (!first || !second) throw new Error('sem dados');
   first.costCents += 100;
-  dataset.google.rows.splice(1, 1);
+  dataset.google.rows.pop();
   await runAdsCycle(pool, googleSource(config), later(48));
-  expect(await totals()).toMatchObject({ rows: 41, spend: before.spend + 100 - second.costCents });
-  expect(await events()).toBe(43);
+  expect(await totals()).toMatchObject({ rows: 269, spend: before.spend + 100 - second.costCents });
+  expect(await events()).toBe(271);
+});
+
+// A janela de conversão do Google chega a 90 dias: o período recoletado precisa cobri-la.
+test('uma conversão que chega 89 dias depois do clique atualiza o dia dele', async () => {
+  await runAdsCycle(pool, googleSource(config), now);
+  // Depois de um dia, o período começa um dia mais tarde: o primeiro dia dele tem 88 de idade
+  // na primeira coleta.
+  const oldest = dataset.google.rows.find((row) => row.day === '2026-10-02');
+  if (!oldest) throw new Error('sem dados');
+  oldest.conversions += 1;
+  await runAdsCycle(pool, googleSource(config), later(24));
+  const stored = async () =>
+    (
+      await pool.query(
+        `SELECT conversions::float AS conversions FROM campaign_snapshots
+         WHERE platform = 'google' AND campaign_id = $1 AND day = $2`,
+        [oldest.campaignId, oldest.day],
+      )
+    ).rows[0]?.conversions;
+  expect(await stored()).toBe(oldest.conversions);
 });
 
 test('falha na coleta preserva o que já estava gravado', async () => {

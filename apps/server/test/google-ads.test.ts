@@ -15,7 +15,7 @@ import {
 
 // Dados simulados.
 const now = new Date('2026-12-29T12:00:00Z');
-const range = { since: '2026-11-30', until: '2026-12-29' };
+const range = { since: '2026-10-01', until: '2026-12-29' };
 const account = {
   platform: 'google',
   accountId: '1112223333',
@@ -69,7 +69,7 @@ test('lê moeda e fuso da conta e marca os dados como simulados', async () => {
 
 test('junta gasto e compras por campanha e dia', async () => {
   const snapshots = await collect(await start());
-  expect(snapshots).toHaveLength(42);
+  expect(snapshots).toHaveLength(270);
   const today = snapshots.filter((snapshot) => snapshot.day === range.until);
   expect(today[0]).toEqual({
     ...account,
@@ -96,9 +96,9 @@ test('pede só compras na consulta de conversões, sem credenciais na URL', asyn
 
 test('segue o token de página e envia a conta de administrador', async () => {
   const config = await start({ googlePageSize: 10 });
-  expect(await collect({ ...config, loginCustomerId: '999' })).toHaveLength(42);
-  // Token, conta, 5 páginas de gasto e 3 de compras.
-  expect(requests).toHaveLength(10);
+  expect(await collect({ ...config, loginCustomerId: '999' })).toHaveLength(270);
+  // Token, conta, 27 páginas de gasto e 18 de compras.
+  expect(requests).toHaveLength(47);
   expect(requests.slice(1).every((request) => request.loginCustomerId === '999')).toBe(true);
 });
 
@@ -193,6 +193,26 @@ test.each([{ conversions: -1 }, { conversions: 'SEGREDO' }, { conversionsValue: 
     await expect(collect(config)).rejects.toThrow('Google Ads: métrica inválida');
   },
 );
+
+test('token de página repetido interrompe a paginação', async () => {
+  const page = { ...costRow('1'), nextPageToken: 'a' };
+  respond(page, page);
+  await expect(collect(config)).rejects.toThrow('paginação incompleta');
+});
+
+test('HTTP 401 na consulta é falha de acesso e não se repete', async () => {
+  const fetch = vi.fn(async (url: URL) =>
+    url.pathname === '/token'
+      ? Response.json({ access_token: 'x' })
+      : Response.json({ error: { message: 'SEGREDO' } }, { status: 401 }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const error = await openGoogleAds(config).catch((e: Error) => e);
+  expect(error).toBeInstanceOf(GoogleAdsAccessError);
+  expect(String(error)).toContain('HTTP 401');
+  expect(String(error)).not.toContain('SEGREDO');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
 
 test('fuso inválido é recusado sem aparecer no erro', async () => {
   const bodies = [
