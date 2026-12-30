@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { type AddressInfo, createServer, type Socket } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { buildSimulator, createDataset } from '@revenueguard/simulator';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -161,6 +164,38 @@ test('espera por conexão livre tem o mesmo código', async () => {
   } finally {
     for (const client of held) client.release();
   }
+});
+
+/** O processo do worker, sem arquivo de ambiente, por um ciclo que falha. */
+async function workerError(env: Record<string, string>): Promise<string> {
+  const failure = await promisify(execFile)(
+    process.execPath,
+    [fileURLToPath(new URL('../src/worker.ts', import.meta.url)), '--once'],
+    {
+      env: {
+        DATABASE_URL: url.toString(),
+        WOOCOMMERCE_URL: config.woocommerce.url,
+        WOOCOMMERCE_CONSUMER_KEY: 'ck',
+        WOOCOMMERCE_CONSUMER_SECRET: 'cs',
+        MERCADO_PAGO_URL: config.mercadoPago.url,
+        MERCADO_PAGO_ACCESS_TOKEN: 'token',
+        ...env,
+      },
+    },
+  ).catch((error: { stderr: string }) => error);
+  return JSON.parse(failure.stderr).error;
+}
+
+test('o worker registra só o código de um erro do banco', async () => {
+  const wrongUser = new URL(url);
+  wrongUser.username = 'usuario_inexistente';
+  expect(await workerError({ DATABASE_URL: wrongUser.toString() })).toBe('28P01');
+});
+
+test('o worker mantém a mensagem de um erro de coleta', async () => {
+  expect(await workerError({ MERCADO_PAGO_ACCESS_TOKEN: 'errado' })).toBe(
+    `Error: ${config.mercadoPago.url}/v1/payments/search: HTTP 401`,
+  );
 });
 
 test('quedas durante a coleta não esgotam as conexões nem deixam a trava presa', async () => {
