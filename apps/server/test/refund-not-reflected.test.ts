@@ -128,8 +128,8 @@ test('o registrado que cobre a cobrança da baixa a encerra', () => {
   expect(evaluatePair(4_000, 10_000, 4_000)).toEqual({ kind: 'ok', reason: 'refund_reflected' });
 });
 
-test('saldo de outra cobrança que cobre o devolvido deixa ambíguo', () => {
-  const verdict = { kind: 'inconclusive', reason: 'other_charge_paid' };
+test('saldo de outra cobrança que cobre o devolvido não deixa o que apontar', () => {
+  const verdict = { kind: 'ok', reason: 'other_charge_paid' };
   expect(withCharges(order(), other())).toEqual(verdict);
   expect(evaluatePair(4_000, 4_000, 0)).toEqual(verdict);
   expect(withCharges(order(), other({ status: 'rejected' }))).toEqual(divergent(10_000));

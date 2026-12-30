@@ -7,7 +7,12 @@ export type RefundVerdict =
   /** Não há o que apontar; `reason` explica por que um caso aberto pode ser encerrado. */
   | {
       kind: 'ok';
-      reason: 'no_refund' | 'refund_reflected' | 'order_cancelled' | 'order_not_settled';
+      reason:
+        | 'no_refund'
+        | 'refund_reflected'
+        | 'other_charge_paid'
+        | 'order_cancelled'
+        | 'order_not_settled';
     }
   /** Devolvido há pouco: a loja ainda pode registrar. */
   | { kind: 'waiting' }
@@ -21,7 +26,6 @@ export type RefundVerdict =
         | 'order_status_unknown'
         | 'amount_mismatch'
         | 'refund_other_charge'
-        | 'other_charge_paid'
         | 'order_refunds_unknown';
     }
   /**
@@ -94,9 +98,7 @@ export function evaluateRefund(
   const otherPaidCents = otherPaid.reduce((sum, { cents }) => sum + cents, 0);
   const exposedCents = refundedCents - order.refundedCents - otherPaidCents;
   if (exposedCents <= 0) {
-    return otherPaidCents > 0
-      ? { kind: 'inconclusive', reason: 'other_charge_paid' }
-      : { kind: 'ok', reason: 'refund_reflected' };
+    return { kind: 'ok', reason: otherPaidCents > 0 ? 'other_charge_paid' : 'refund_reflected' };
   }
   // O PSP não informa a data do reembolso: vale a atualização mais recente entre as reembolsadas.
   const lastUpdate = Math.max(

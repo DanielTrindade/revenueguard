@@ -35,7 +35,6 @@ test.each([
   'refund_status_unclear',
   'refund_other_charge',
   'order_refunds_unknown',
-  'other_charge_paid',
 ])('o motivo inconclusivo %s tem texto em português', (reason) => {
   expect(inconclusiveLabel(reason)).not.toBe(reason);
 });

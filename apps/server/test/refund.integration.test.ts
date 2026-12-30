@@ -185,10 +185,7 @@ function chargeAgain() {
 test('a cobrança da baixa é devolvida e a outra segue paga: não abre caso', async () => {
   chargeAgain();
   refund(cents(), 10);
-  expect(await collect(20)).toMatchObject({
-    opened: 0,
-    inconclusive: [{ paymentId: '900001', reason: 'other_charge_paid' }],
-  });
+  expect(await collect(20)).toMatchObject({ opened: 0, inconclusive: [] });
   expect(await caseCount()).toBe(0);
 });
 
@@ -223,6 +220,36 @@ test('o saldo da outra cobrança é descontado e fica na evidência', async () =
       evidence: { otherPaid: [{ id: '900900', cents: cents() - 1_000 }] },
     },
   ]);
+});
+
+test('registrar na loja o valor exposto encerra o caso, com a outra cobrança ainda paga', async () => {
+  chargeAgain();
+  refund(cents(), 10);
+  refundSecond(4_000, 10);
+  await collect(20);
+  expect((await cases()).cases).toMatchObject([{ exposedCents: 4_000 }]);
+
+  registerInStore(4_000, 25);
+  expect(await collect(30)).toMatchObject({ opened: 0, resolved: 1 });
+  expect((await cases()).underInvestigation).toEqual([]);
+  expect((await cases('resolved')).cases).toMatchObject([{ resolution: 'other_charge_paid' }]);
+});
+
+test('a cobrança paga que chega depois do caso aberto o encerra', async () => {
+  refund(cents(), 10);
+  expect(await collect(20)).toMatchObject({ opened: 1 });
+
+  chargeAgain();
+  const second = dataset.payments[1] as Dataset['payments'][number];
+  // `chargeAgain` copia a primeira, já devolvida: a que chega depois está paga.
+  Object.assign(second, {
+    status: 'approved',
+    transaction_amount_refunded: 0,
+    date_last_updated: at(25).toISOString(),
+  });
+  expect(await collect(30)).toMatchObject({ opened: 0, resolved: 1, inconclusive: [] });
+  expect((await cases()).underInvestigation).toEqual([]);
+  expect((await cases('resolved')).cases).toMatchObject([{ resolution: 'other_charge_paid' }]);
 });
 
 test('um novo reembolso atualiza valor, evidência e data do mesmo caso', async () => {

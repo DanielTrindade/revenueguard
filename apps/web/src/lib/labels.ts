@@ -28,7 +28,6 @@ const INCONCLUSIVE: Record<string, string> = {
     'O pagamento tem valor devolvido, mas seu status não confirma um reembolso.',
   refund_other_charge:
     'O reembolso é de uma cobrança que não está registrada como a que deu baixa no pedido.',
-  other_charge_paid: 'Houve reembolso, mas o saldo pago em outra cobrança do pedido o cobre.',
   order_refunds_unknown: 'Os reembolsos registrados no pedido ainda não foram coletados.',
 };
 
@@ -103,7 +102,7 @@ export const reasonLabel = (reason: string) => label(CORRECTION_REASON, reason);
 export const BLOCK_LABEL: Record<BlockReason, string> = {
   unknown_rule: 'Não há correção prevista para esta regra.',
   refund_rule:
-    'O painel não escreve reembolsos na loja. Confira o reembolso no Mercado Pago e registre-o no pedido; o caso sai da fila quando a coleta o encontrar.',
+    'O painel não escreve reembolsos na loja. Confira o reembolso no Mercado Pago e registre no pedido o valor exposto; o caso sai da fila quando a coleta o encontrar.',
   applied_waiting:
     'A correção já foi aplicada. O caso sai da fila quando a coleta confirmar a baixa.',
   settled_waiting:
@@ -141,7 +140,7 @@ export const ATTRIBUTION: Record<Attribution, { label: string; description: stri
   refund_closed: {
     label: 'Reembolso encerrado',
     description:
-      'A loja passou a mostrar o reembolso ou deixou de contar o pedido como venda paga; não conta como reconciliado.',
+      'A loja passou a mostrar o reembolso, deixou de contar o pedido como venda paga ou outra cobrança cobre o valor; não conta como reconciliado.',
   },
   payment_not_effective: {
     label: 'Encerrado sem baixa',

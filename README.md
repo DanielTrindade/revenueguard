@@ -51,7 +51,7 @@ Escolhas conservadoras, ainda por confirmar:
 
 - Pedido cancelado, pendente, em espera ou com falha não conta como venda paga: não há caso.
 - Só a cobrança que deu a baixa, com valor igual ao total do pedido, abre caso. Para as demais, como uma duplicada, a regra devolve `inconclusive` (`refund_other_charge`); pedido dividido em cobranças ou moeda diferente, `amount_mismatch`.
-- O pedido soma os reembolsos sem dizer de qual cobrança é cada um, e o registrado é descontado por inteiro da cobrança da baixa. Se o saldo de outra cobrança aprovada cobre o que falta, a regra devolve `inconclusive` (`other_charge_paid`).
+- O pedido soma os reembolsos sem dizer de qual cobrança é cada um, e o registrado é descontado por inteiro da cobrança da baixa. Se o saldo de outra cobrança aprovada cobre o que falta, não há o que apontar, e um caso aberto se encerra (`other_charge_paid`).
 - Contestação e mediação não são tratadas como reembolso.
 - A loja tem a mesma tolerância da baixa (`SETTLEMENT_TOLERANCE_MINUTES`), contada da atualização mais recente entre as cobranças com reembolso, porque a data do reembolso não é coletada.
 - A leitura da lista `refunds` do pedido foi testada só no simulador, não em um WooCommerce real.
