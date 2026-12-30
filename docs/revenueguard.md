@@ -119,7 +119,7 @@ Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da rec
 
 ## 4. Eval e piloto (4–6 horas)
 
-- [ ] Criar dataset rotulado com 20–30 cenários esperados (incluindo casos sem problema e casos ambíguos) e testes de integração.
+- [x] Criar dataset rotulado com 20–30 cenários esperados (incluindo casos sem problema e casos ambíguos) e testes de integração. Ver [`cenarios.md`](cenarios.md).
 
 - [ ] Medir precisão e cobertura de alertas, tempo até detectar divergências, número de efeitos duplicados e tempo de resolução em comparação com uma checagem manual da mesma base.
 

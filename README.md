@@ -15,7 +15,7 @@ TypeScript, Next.js com shadcn/ui, Fastify e PostgreSQL, em um monólito modular
 | `apps/server`    | Coleta, regras, worker e API         |
 | `apps/simulator` | WooCommerce e Mercado Pago fictícios |
 | `apps/web`       | Painel em Next.js e design system    |
-| `docs`           | Brief e desenho da correção          |
+| `docs`           | Brief, correção e cenários           |
 
 ## Desenvolvimento
 
@@ -62,6 +62,10 @@ Duas limitações vêm de a coleta só atualizar o estado quando recebe um event
 
 - Se um pedido ou pagamento volta a um estado já registrado, com a mesma data de origem, o retorno é tratado como reentrega e ignorado.
 - Uma linha de `orders` ou `payments` alterada por fora não se conserta com a coleta seguinte, se ela trouxer o mesmo evento. Só `pnpm db:rebuild` a restaura.
+
+### Medir a regra
+
+`pnpm test:integration scenarios` roda o ciclo completo sobre 30 cenários simulados e rotulados. Os números, com os denominadores e o que a regra deixa passar, estão em [`docs/cenarios.md`](docs/cenarios.md).
 
 ### Aprovar uma correção pelo painel
 
