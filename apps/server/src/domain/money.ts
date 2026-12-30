@@ -14,5 +14,7 @@ export function toCentsRounded(value: string): number {
   if (!match) throw new Error(`Valor monetário inválido: ${value}`);
   const fraction = match[2] ?? '';
   const cents = toCents(`${match[1]}.${fraction.slice(0, 2) || '0'}`);
-  return (fraction[2] ?? '0') >= '5' ? cents + 1 : cents;
+  const rounded = (fraction[2] ?? '0') >= '5' ? cents + 1 : cents;
+  if (!Number.isSafeInteger(rounded)) throw new Error(`Valor monetário fora do limite: ${value}`);
+  return rounded;
 }

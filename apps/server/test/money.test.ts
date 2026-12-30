@@ -28,3 +28,8 @@ test.each([
 ])('estimativa %s vira %i centavos, arredondada', (value, cents) => {
   expect(toCentsRounded(value)).toBe(cents);
 });
+
+test('recusa a estimativa cujo arredondamento passa do limite seguro', () => {
+  expect(toCentsRounded('90071992547409.91')).toBe(Number.MAX_SAFE_INTEGER);
+  expect(() => toCentsRounded('90071992547409.915')).toThrow('fora do limite');
+});

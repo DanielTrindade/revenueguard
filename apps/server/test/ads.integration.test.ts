@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { buildSimulator, createDataset, type Dataset } from '@revenueguard/simulator';
+import { buildSimulator, createDataset, type Dataset, decimal } from '@revenueguard/simulator';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
@@ -11,6 +11,7 @@ import type { MetaConfig } from '../src/adapters/meta.ts';
 import { runAdsCycle } from '../src/ads.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { createPool } from '../src/db/pool.ts';
+import { toCents } from '../src/domain/money.ts';
 
 // Dados simulados.
 const databaseUrl =
@@ -117,13 +118,13 @@ test('uma revisão da plataforma atualiza a linha e fica no ledger', async () =>
   const before = await totals();
   const [first, second] = dataset.meta.insights;
   if (!first || !second) throw new Error('sem dados');
-  first.spend = (Number(first.spend) + 1).toFixed(2);
+  first.spend = decimal(toCents(first.spend) + 100);
   // A segunda some: a plataforma deixou de informar aquela campanha no dia.
   dataset.meta.insights.splice(1, 1);
   await runAdsCycle(pool, config, later(24));
   expect(await totals()).toEqual({
     rows: 41,
-    spend: before.spend + 100 - Math.round(Number(second.spend) * 100),
+    spend: before.spend + 100 - toCents(second.spend),
   });
   expect(await events()).toBe(43);
 });
@@ -166,6 +167,31 @@ test.each([
   expect(run.stderr).toContain(message);
   expect(JSON.parse(run.stdout)).toHaveProperty('inconclusive');
   expect((await pool.query('SELECT 1 FROM reconciliation_runs')).rowCount).toBeGreaterThan(0);
+});
+
+test('o worker não grava no log um token com quebra de linha', async () => {
+  const url = new URL(databaseUrl);
+  url.pathname = `/${database}`;
+  const run = await promisify(execFile)(
+    process.execPath,
+    [fileURLToPath(new URL('../src/worker.ts', import.meta.url)), '--once'],
+    {
+      env: {
+        DATABASE_URL: url.toString(),
+        WOOCOMMERCE_URL: config.url,
+        WOOCOMMERCE_CONSUMER_KEY: 'ck',
+        WOOCOMMERCE_CONSUMER_SECRET: 'cs',
+        MERCADO_PAGO_URL: config.url,
+        MERCADO_PAGO_ACCESS_TOKEN: 'token',
+        META_API_URL: config.url,
+        META_ACCESS_TOKEN: 'FICTICIO\nSEGREDO',
+        META_AD_ACCOUNT_ID: config.accountId,
+      },
+    },
+  ).catch((error: { code: number; stdout: string; stderr: string }) => error);
+  expect(run).toMatchObject({ code: 1 });
+  expect(run.stderr).toContain('credencial com caracteres inválidos');
+  expect(run.stdout + run.stderr).not.toMatch(/FICTICIO|SEGREDO/);
 });
 
 test('o banco recusa a mesma campanha duas vezes no mesmo dia', async () => {

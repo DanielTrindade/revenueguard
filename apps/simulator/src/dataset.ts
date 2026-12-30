@@ -177,6 +177,12 @@ export function createDataset(now: Date = new Date()): Dataset {
   return dataset;
 }
 
+/** Centavos inteiros no formato decimal das APIs (`2005` → `"20.05"`), sem ponto flutuante. */
+export function decimal(cents: number): string {
+  const rest = cents % 100;
+  return `${(cents - rest) / 100}.${String(rest).padStart(2, '0')}`;
+}
+
 /**
  * SIMULADO: 3 campanhas fictícias nos últimos 14 dias. Os totais não derivam dos pedidos acima
  * e não provam nada sobre eles.
@@ -201,7 +207,7 @@ function createMetaAds(now: Date): MetaAds {
         account_id: account.id,
         campaign_id: String(880_001 + index),
         campaign_name: `[SIMULADO] ${name}`,
-        spend: ((2_000 + index * 1_500 + ago * 37) / 100).toFixed(2),
+        spend: decimal(2_000 + index * 1_500 + ago * 37),
         date_start: day,
         date_stop: day,
       };
@@ -210,22 +216,23 @@ function createMetaAds(now: Date): MetaAds {
         const count = 1 + ((ago + index) % 3);
         // Tipos que se sobrepõem, como na API real. Cada tipo e cada coluna tem um número
         // diferente, para que ler o campo errado apareça nos testes.
-        const purchases = (unit: number, digits: number): MetaAction[] =>
+        const purchases = (format: (units: number) => string): MetaAction[] =>
           [
             ['purchase', 10],
             ['offsite_conversion.fb_pixel_purchase', 0],
             ['omni_purchase', 20],
           ].map(([type, extra]) => {
-            const format = (n: number) => ((n + Number(extra)) * unit).toFixed(digits);
+            const column = (n: number) => format(n + Number(extra));
             return {
               action_type: String(type),
-              value: format(count + 5),
-              '7d_click': format(count),
-              '1d_view': format(count + 2),
+              value: column(count + 5),
+              '7d_click': column(count),
+              '1d_view': column(count + 2),
             };
           });
-        insight.actions = purchases(1, 0);
-        insight.action_values = purchases(89.9, 2);
+        insight.actions = purchases(String);
+        // Cada compra simulada vale R$ 89,90.
+        insight.action_values = purchases((units) => decimal(units * 8_990));
       }
       insights.push(insight);
     }

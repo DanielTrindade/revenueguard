@@ -17,6 +17,7 @@ export async function getJson(
 ): Promise<unknown> {
   // A query pode ser registrada; credenciais vão só no cabeçalho.
   const label = `${url.origin}${url.pathname}`;
+  assertHeaderValue(label, authorization);
   for (let attempt = 1; ; attempt++) {
     let failure: string;
     let retryAfterMs = 0;
@@ -52,6 +53,19 @@ export async function getJson(
     await new Promise((resolve) =>
       setTimeout(resolve, Math.min(Math.max(backoff, retryAfterMs), 30_000)),
     );
+  }
+}
+
+/**
+ * Recusa antes do `fetch`: o erro dele para um cabeçalho inválido repete o valor inteiro, com a
+ * credencial, e iria parar no log.
+ */
+function assertHeaderValue(label: string, authorization: string): void {
+  try {
+    new Headers({ authorization });
+  } catch {
+    // Sem `cause`: a mensagem original é a que não pode vazar.
+    throw new PermanentHttpError(`${label}: credencial com caracteres inválidos no cabeçalho`);
   }
 }
 
