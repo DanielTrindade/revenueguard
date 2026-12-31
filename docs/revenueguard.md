@@ -111,7 +111,7 @@ Meta e Google fazem parte do MVP. Elas respondem a duas perguntas: quanto da rec
 
 - [ ] Implementar, nesta ordem: conversão de anúncio sem pagamento confirmado; refund não refletido; evento duplicado.
 
-- [ ] Construir tela de exceções com evidências, filtros, impacto financeiro, ação proposta e aprovação.
+- [x] Construir tela de exceções com evidências, filtros, impacto financeiro, ação proposta e aprovação.
 
 - [ ] Implementar resolução no simulador, retry limitado com backoff, idempotência e registro de auditoria.
 

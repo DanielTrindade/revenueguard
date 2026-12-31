@@ -8,31 +8,14 @@ import type { ExceptionCase } from '@/lib/cases';
 import { attemptKey, type Proposal } from '@/lib/corrections';
 import { formatDateTime, formatElapsed, formatMoney } from '@/lib/format';
 import {
-  BLOCK_LABEL,
   caseReason,
   inconclusiveLabel,
   methodLabel,
   orderStatusLabel,
   PRIORITY_LABEL,
   paymentStatusLabel,
+  proposalText,
 } from '@/lib/labels';
-
-function proposalText(item: ExceptionCase, proposal: Proposal) {
-  if (proposal.kind === 'blocked') {
-    return { title: 'Sem ação disponível', explanation: BLOCK_LABEL[proposal.reason] };
-  }
-  if (proposal.kind === 'consult') {
-    return {
-      title: 'Tentativa sem resultado confirmado',
-      explanation:
-        'Consulte de novo com a mesma chave. Nenhuma nova escrita é oferecida até haver resultado.',
-    };
-  }
-  return {
-    title: 'Ação proposta',
-    explanation: `Dar baixa no pedido ${item.orderId} na loja simulada, com o pagamento ${item.paymentId}.`,
-  };
-}
 
 export function CaseCard({
   item,

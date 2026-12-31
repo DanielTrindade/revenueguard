@@ -1,6 +1,7 @@
 import { ApiError } from '@/components/api-error';
 import { CaseCard } from '@/components/case-card';
 import { Command } from '@/components/command';
+import { FilteredQueue } from '@/components/filtered-queue';
 import { LastRun } from '@/components/last-run';
 import { PanelMessage } from '@/components/panel-message';
 import { StaleRunWarning } from '@/components/stale-run-warning';
@@ -37,31 +38,28 @@ export function ExceptionQueue({ result, now }: { result: CasesResult; now: Date
         </PanelMessage>
       )}
       {state === 'cases' && (
-        <section className="flex flex-col gap-3">
-          <h2 className="font-medium text-lg">Casos pendentes ({cases.length})</h2>
-          <p className="text-muted-foreground text-sm">
-            Trate na ordem da lista: pedidos cancelados primeiro, depois por moeda e, em cada uma,
-            os de maior valor.
-          </p>
-          <ol className="flex flex-col gap-3">
-            {cases.map((item, index) => (
-              <li key={item.id}>
-                <CaseCard
-                  item={item}
-                  position={index + 1}
-                  now={now}
-                  staleReason={staleEvidenceReason(item, lastRun)}
-                  newerRead={readAfterCollection(item, lastRun)}
-                  proposal={propose(item, {
-                    staleReason: staleEvidenceReason(item, lastRun),
-                    lastRun,
-                    cases,
-                  })}
-                />
-              </li>
-            ))}
-          </ol>
-        </section>
+        <FilteredQueue
+          entries={cases.map((item, index) => ({
+            id: item.id,
+            priority: item.priority,
+            currency: item.currency,
+            rule: item.rule,
+            card: (
+              <CaseCard
+                item={item}
+                position={index + 1}
+                now={now}
+                staleReason={staleEvidenceReason(item, lastRun)}
+                newerRead={readAfterCollection(item, lastRun)}
+                proposal={propose(item, {
+                  staleReason: staleEvidenceReason(item, lastRun),
+                  lastRun,
+                  cases,
+                })}
+              />
+            ),
+          }))}
+        />
       )}
       {lastRun && <LastRun run={lastRun} now={now} />}
     </>
